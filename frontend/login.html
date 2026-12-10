@@ -1,0 +1,394 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 登录</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body class="auth-split-body">
+<div class="auth-split">
+  <section class="auth-showcase" aria-label="NetHelper 系统介绍">
+    <div class="auth-showcase-inner">
+      <div class="auth-showcase-brand">
+        <span class="brand-mark"><img src="/logo.png" alt="NetHelper"></span>
+        <div>
+          <strong>NetHelper</strong>
+          <small>基于仿真环境的 SDN 故障诊断与验证系统</small>
+        </div>
+      </div>
+
+      <div class="auth-showcase-copy">
+        <p class="auth-eyebrow">SDN NETWORK TELEMETRY &amp; AI WORKBENCH</p>
+        <h2 class="auth-headline">让网络故障，<br>清楚可见。</h2>
+        <p class="auth-lead">连接真实 OVS / Mininet 实验网、Ryu 控制器事件流与大模型证据推理。登录后自动恢复你的拓扑与故障现场。</p>
+      </div>
+
+      <ul class="auth-features">
+        <li>
+          <strong>真实状态采集</strong>
+          <span>读取 OVS 端口标志、nsenter 并发连通性与 Ryu 绝对行号日志。</span>
+        </li>
+        <li>
+          <strong>脱敏证据推理</strong>
+          <span>剥离人工注入标签，基于实测证据定位根因，异常自动规则降级。</span>
+        </li>
+        <li>
+          <strong>安全人工复核</strong>
+          <span>保留原始证据快照与多版本分析，建议命令仅供人工核查不自动执行。</span>
+        </li>
+      </ul>
+
+      <div class="auth-topo-card" aria-hidden="true">
+        <div class="auth-topo-bar">
+          <span class="auth-topo-title">OPENFLOW 1.3 · TOPOLOGY TELEMETRY</span>
+        </div>
+        <div class="auth-topo-track" id="authTopoTrack">
+          <svg viewBox="0 0 380 112" class="auth-topo-svg" fill="none" aria-label="链路断开">
+            <!-- 链路 -->
+            <line x1="48" y1="56" x2="124" y2="56" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <line x1="124" y1="56" x2="216" y2="56" stroke="#fb7185" stroke-width="2.4" stroke-dasharray="6 5" stroke-linecap="round" class="auth-link-fault"/>
+            <line x1="216" y1="56" x2="296" y2="34" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <line x1="216" y1="56" x2="296" y2="80" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <!-- 故障脉冲点 -->
+            <circle cx="170" cy="56" r="10" fill="rgba(251,113,133,0.2)" class="auth-fault-pulse"/>
+            <circle cx="170" cy="56" r="3.5" fill="#fb7185"/>
+            <!-- 节点 -->
+            <circle cx="48" cy="56" r="13" fill="#122b28" stroke="#5eead4" stroke-width="1.4"/>
+            <text x="48" y="60" text-anchor="middle" fill="#e6f4f1" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h1</text>
+
+            <rect x="108" y="40" width="32" height="32" rx="7" fill="#0f2926" stroke="#2dd4bf" stroke-width="1.8"/>
+            <text x="124" y="60" text-anchor="middle" fill="#ffffff" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">s1</text>
+
+            <rect x="200" y="40" width="32" height="32" rx="7" fill="#0f2926" stroke="#2dd4bf" stroke-width="1.8"/>
+            <text x="216" y="60" text-anchor="middle" fill="#ffffff" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">s2</text>
+
+            <circle cx="296" cy="34" r="13" fill="#122b28" stroke="#5eead4" stroke-width="1.4"/>
+            <text x="296" y="38" text-anchor="middle" fill="#e6f4f1" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h2</text>
+
+            <circle cx="296" cy="80" r="13" fill="#122b28" stroke="#5eead4" stroke-width="1.4"/>
+            <text x="296" y="84" text-anchor="middle" fill="#e6f4f1" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h3</text>
+
+            <!-- 诊断标签 -->
+            <rect x="135" y="79" width="70" height="19" rx="4" fill="rgba(251,113,133,0.16)" stroke="rgba(251,113,133,0.45)" stroke-width="1"/>
+            <text x="170" y="92" text-anchor="middle" fill="#fda4af" font-size="9.5" font-family="ui-monospace,monospace">link_down</text>
+          </svg>
+
+          <svg viewBox="0 0 380 112" class="auth-topo-svg" fill="none" aria-label="主机不可达">
+            <line x1="48" y1="56" x2="124" y2="56" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <line x1="124" y1="56" x2="216" y2="56" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <line x1="216" y1="56" x2="296" y2="34" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <line x1="216" y1="56" x2="296" y2="80" stroke="#fb7185" stroke-width="2.2" stroke-dasharray="4 4" stroke-linecap="round" class="auth-link-fault"/>
+
+            <circle cx="296" cy="80" r="10" fill="rgba(251,113,133,0.18)" class="auth-fault-pulse"/>
+
+            <circle cx="48" cy="56" r="13" fill="#122b28" stroke="#5eead4" stroke-width="1.4"/>
+            <text x="48" y="60" text-anchor="middle" fill="#e6f4f1" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h1</text>
+
+            <rect x="108" y="40" width="32" height="32" rx="7" fill="#0f2926" stroke="#2dd4bf" stroke-width="1.8"/>
+            <text x="124" y="60" text-anchor="middle" fill="#ffffff" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">s1</text>
+
+            <rect x="200" y="40" width="32" height="32" rx="7" fill="#0f2926" stroke="#2dd4bf" stroke-width="1.8"/>
+            <text x="216" y="60" text-anchor="middle" fill="#ffffff" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">s2</text>
+
+            <circle cx="296" cy="34" r="13" fill="#122b28" stroke="#5eead4" stroke-width="1.4"/>
+            <text x="296" y="38" text-anchor="middle" fill="#e6f4f1" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h2</text>
+
+            <circle cx="296" cy="80" r="13" fill="#2a1518" stroke="#fb7185" stroke-width="1.6"/>
+            <text x="296" y="84" text-anchor="middle" fill="#fecdd3" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h3</text>
+
+            <rect x="128" y="95" width="118" height="16" rx="4" fill="rgba(251,113,133,0.16)" stroke="rgba(251,113,133,0.45)" stroke-width="1"/>
+            <text x="187" y="106" text-anchor="middle" fill="#fda4af" font-size="8.5" font-family="ui-monospace,monospace">host_unreachable</text>
+          </svg>
+
+          <svg viewBox="0 0 380 112" class="auth-topo-svg" fill="none" aria-label="流表错误">
+            <line x1="48" y1="56" x2="124" y2="56" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <line x1="124" y1="56" x2="216" y2="56" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <line x1="216" y1="56" x2="296" y2="34" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+            <line x1="216" y1="56" x2="296" y2="80" stroke="#2dd4bf" stroke-width="2" stroke-linecap="round"/>
+
+            <circle cx="48" cy="56" r="13" fill="#122b28" stroke="#5eead4" stroke-width="1.4"/>
+            <text x="48" y="60" text-anchor="middle" fill="#e6f4f1" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h1</text>
+
+            <rect x="108" y="40" width="32" height="32" rx="7" fill="#0f2926" stroke="#fb7185" stroke-width="2"/>
+            <text x="124" y="60" text-anchor="middle" fill="#ffffff" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">s1</text>
+            <circle cx="142" cy="38" r="7" fill="#fb7185"/>
+            <text x="142" y="41.5" text-anchor="middle" fill="#1b0f12" font-size="9" font-family="ui-monospace,monospace" font-weight="700">!</text>
+
+            <rect x="200" y="40" width="32" height="32" rx="7" fill="#0f2926" stroke="#2dd4bf" stroke-width="1.8"/>
+            <text x="216" y="60" text-anchor="middle" fill="#ffffff" font-size="10.5" font-family="ui-monospace,monospace" font-weight="700">s2</text>
+
+            <circle cx="296" cy="34" r="13" fill="#122b28" stroke="#5eead4" stroke-width="1.4"/>
+            <text x="296" y="38" text-anchor="middle" fill="#e6f4f1" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h2</text>
+
+            <circle cx="296" cy="80" r="13" fill="#122b28" stroke="#5eead4" stroke-width="1.4"/>
+            <text x="296" y="84" text-anchor="middle" fill="#e6f4f1" font-size="10" font-family="ui-monospace,monospace" font-weight="600">h3</text>
+
+            <rect x="128" y="95" width="118" height="16" rx="4" fill="rgba(251,191,36,0.16)" stroke="rgba(251,191,36,0.45)" stroke-width="1"/>
+            <text x="187" y="106" text-anchor="middle" fill="#fcd34d" font-size="8.5" font-family="ui-monospace,monospace">flow_error · OFPErrorMsg</text>
+          </svg>
+        </div>
+
+        <div class="auth-topo-pager" id="authTopoDots" aria-hidden="true">
+          <i class="active"></i><i></i><i></i>
+        </div>
+        <div class="auth-topo-foot">
+          <span>OVS · Ryu :6653</span>
+          <span>DeepSeek · 证据行号可追溯</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="auth-form-pane">
+    <div class="auth-form-box">
+      <div class="auth-mobile-brand">
+        <span class="brand-mark"><img src="/logo.png" alt="NetHelper"></span>
+        <div><strong>NetHelper</strong><small>基于仿真环境的 SDN 故障诊断与验证系统</small></div>
+      </div>
+
+      <h1 class="auth-form-title" id="formTitle">登录工作台</h1>
+      <p class="auth-form-sub" id="formSub">使用你的账号继续，登录后自动恢复个人拓扑与故障现场。</p>
+
+      <form id="authForm">
+        <label for="username">用户名</label>
+        <input id="username" autocomplete="username" required autofocus>
+
+        <label for="password">密码</label>
+        <div class="pwd-wrap">
+          <input id="password" type="password" autocomplete="current-password" placeholder="输入密码" required>
+          <button type="button" class="pwd-eye" data-toggle-pwd="password" aria-label="显示或隐藏密码" title="显示/隐藏密码"></button>
+        </div>
+        <ul id="pwdRule" class="pwd-rules hidden" aria-live="polite">
+          <li data-rule="len">至少 8 位</li>
+          <li data-rule="upper">包含大写字母</li>
+          <li data-rule="lower">包含小写字母</li>
+          <li data-rule="special">包含特殊符号</li>
+        </ul>
+
+        <div id="confirmWrap" class="hidden">
+          <label for="confirm">确认密码</label>
+          <div class="pwd-wrap">
+            <input id="confirm" type="password" autocomplete="new-password" placeholder="再次输入新密码">
+            <button type="button" class="pwd-eye" data-toggle-pwd="confirm" aria-label="显示或隐藏密码" title="显示/隐藏密码"></button>
+          </div>
+        </div>
+
+        <button id="submitBtn" class="btn auth-submit" type="submit">登录</button>
+        <div id="msg" class="auth-msg" role="status" aria-live="polite"></div>
+      </form>
+
+      <p class="auth-switch">还没有账号？<button type="button" id="switchMode">创建一个</button></p>
+
+      <div class="auth-divider"></div>
+
+      <details class="auth-status-details">
+        <summary>
+          <span>系统服务状态</span>
+          <span id="loginEnvPill" class="auth-env-pill">检测中</span>
+        </summary>
+        <div class="auth-env-grid">
+          <div><span>Ryu 控制器</span><strong id="envRyu">-</strong></div>
+          <div><span>Mininet 服务</span><strong id="envMn">-</strong></div>
+          <div><span>AI 引擎</span><strong id="envLlm">-</strong></div>
+        </div>
+      </details>
+
+      <p class="auth-footnote">首次注册的账号将自动成为管理员。所有建议命令仅供人工复核，系统不会自动执行。</p>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let mode = "login";
+
+function setMode(next) {
+  mode = next;
+  const isLogin = mode === "login";
+  $("formTitle").textContent = isLogin ? "登录工作台" : "创建工作台账号";
+  $("formSub").textContent = isLogin
+    ? "使用你的账号继续，登录后自动恢复个人拓扑与故障现场。"
+    : "首次注册的账号将成为管理员，密码需符合复杂度要求。";
+  $("pwdRule").classList.toggle("hidden", isLogin);
+  $("confirmWrap").classList.toggle("hidden", isLogin);
+  $("submitBtn").textContent = isLogin ? "登录" : "创建账号";
+  $("password").autocomplete = isLogin ? "current-password" : "new-password";
+  $("password").placeholder = isLogin ? "输入密码" : "至少 8 位，含大小写字母和特殊符号";
+  $("switchMode").textContent = isLogin ? "创建一个" : "去登录";
+  $("switchMode").previousSibling.nodeValue = isLogin ? "还没有账号？" : "已有账号？";
+  $("msg").textContent = "";
+  $("msg").className = "auth-msg";
+  updatePwdRules();
+}
+
+function isStrongPassword(password) {
+  return password.length >= 8
+    && /[A-Z]/.test(password)
+    && /[a-z]/.test(password)
+    && /[^A-Za-z0-9\s]/.test(password);
+}
+
+const EYE_OPEN = '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a18.2 18.2 0 0 1-3.2 4.3"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.5 6 10 6c1.5 0 2.9-.3 4.1-.8"/></svg>';
+
+document.querySelectorAll("[data-toggle-pwd]").forEach(btn => {
+  btn.innerHTML = EYE_OPEN;
+  btn.onclick = () => {
+    const input = $(btn.dataset.togglePwd);
+    if (!input) return;
+    const showText = input.type === "password";
+    input.type = showText ? "text" : "password";
+    btn.innerHTML = showText ? EYE_OFF : EYE_OPEN;
+  };
+});
+
+function updatePwdRules() {
+  const pwd = $("password").value;
+  const checks = {
+    len: pwd.length >= 8,
+    upper: /[A-Z]/.test(pwd),
+    lower: /[a-z]/.test(pwd),
+    special: /[^A-Za-z0-9\s]/.test(pwd),
+  };
+  document.querySelectorAll("#pwdRule [data-rule]").forEach(el => {
+    el.classList.toggle("ok", !!checks[el.dataset.rule]);
+  });
+}
+$("password").addEventListener("input", updatePwdRules);
+
+$("switchMode").onclick = () => setMode(mode === "login" ? "register" : "login");
+
+function show(text, type) {
+  const el = $("msg");
+  el.textContent = text;
+  el.className = "auth-msg " + (type || "");
+}
+
+async function call(path, body) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "请求失败");
+  return data;
+}
+
+async function restoreFaults() {
+  try {
+    const res = await fetch("/api/my/restore", { method: "POST" });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.applied) show(`已恢复 ${data.applied} 个故障，正在进入...`, "ok");
+    }
+  } catch (error) {}
+}
+
+$("authForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const username = $("username").value.trim();
+  const password = $("password").value;
+  if (!username || !password) { show("请填写用户名和密码", "error"); return; }
+  if (mode === "register" && !isStrongPassword(password)) { show("密码需至少 8 位，且包含大写字母、小写字母和特殊符号", "error"); return; }
+  if (mode === "register" && password !== $("confirm").value) { show("两次输入的密码不一致", "error"); return; }
+  $("submitBtn").disabled = true;
+  try {
+    const res = mode === "register"
+      ? await call("/api/auth/register", { username, password })
+      : await call("/api/auth/login", { username, password });
+    try {
+      if (res && res.user) {
+        if (res.user.role) sessionStorage.setItem("nh_role", res.user.role);
+        sessionStorage.setItem("nh_user", JSON.stringify({ username: res.user.username, role: res.user.role }));
+      }
+    } catch (e) {}
+    show("登录成功，正在恢复你的故障现场...", "ok");
+    await restoreFaults();
+    location.href = "/topology";
+  } catch (error) {
+    show(error.message, "error");
+  } finally {
+    $("submitBtn").disabled = false;
+  }
+};
+
+(async () => {
+  try {
+    const res = await fetch("/api/auth/me");
+    if (res.ok) { location.href = "/topology"; return; }
+  } catch (error) {}
+  try {
+    const res = await fetch("/api/health/details");
+    if (!res.ok) return;
+    const data = await res.json();
+    const s = data.services || {};
+    const ryu = s.ryu || {}, mn = s.mininet || {}, llm = s.llm || {};
+    const dps = Array.isArray(ryu.datapaths) ? ryu.datapaths.length : 0;
+    $("envRyu").textContent = ryu.ok ? `在线（${dps} 台交换机）` : "未就绪";
+    $("envMn").textContent = mn.ok ? "运行中" : "离线";
+    $("envLlm").textContent = llm.configured ? (llm.model || "DeepSeek") : "规则降级";
+    const pill = $("loginEnvPill");
+    pill.textContent = data.ok ? "服务就绪" : "部分异常";
+    pill.className = "auth-env-pill " + (data.ok ? "ok" : "warn");
+  } catch (error) {
+    $("loginEnvPill").textContent = "无法连接";
+  }
+})();
+</script>
+<script src="/shell.js?v=24"></script>
+<script>
+/* 登录页拓扑示意：滚轮切换三张图 */
+(function () {
+  var track = document.getElementById("authTopoTrack");
+  var pager = document.getElementById("authTopoDots");
+  if (!track) return;
+  var dots = pager ? pager.querySelectorAll("i") : [];
+  var lock = false;
+
+  function current() {
+    return Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+  }
+  function go(index) {
+    var max = track.children.length - 1;
+    index = Math.max(0, Math.min(max, index));
+    track.scrollTo({ left: index * track.clientWidth, behavior: "smooth" });
+  }
+  function sync() {
+    var i = current();
+    for (var k = 0; k < dots.length; k++) {
+      dots[k].classList.toggle("active", k === i);
+    }
+  }
+
+  track.addEventListener("wheel", function (event) {
+    if (Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+    event.preventDefault();
+    if (lock) return;
+    lock = true;
+    go(current() + (event.deltaY > 0 ? 1 : -1));
+    setTimeout(function () { lock = false; }, 420);
+  }, { passive: false });
+
+  track.addEventListener("scroll", sync, { passive: true });
+  window.addEventListener("resize", sync);
+  sync();
+})();
+</script>
+</body>
+</html>

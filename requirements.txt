@@ -1,0 +1,5 @@
+# 后端 Python 依赖
+# Ryu / Mininet / Open vSwitch 属于系统环境，请按 README 第 4 节在 Ubuntu 中安装
+fastapi>=0.110,<1.0
+uvicorn>=0.29
+requests>=2.31

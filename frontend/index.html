@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 故障分析</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<header class="topbar">
+  <div class="badges">
+    <span id="backendStatus" class="badge badge-muted">后端检查中</span>
+    <span id="eventStatus" class="badge badge-muted">未触发故障</span>
+  </div>
+</header>
+
+<section class="panel toolbar" aria-label="故障注入与检测">
+  <div class="toolbar-fields">
+    <div class="field">
+      <label for="faultMode">故障对象</label>
+      <select id="faultMode">
+        <option value="link">链路</option>
+        <option value="host">主机</option>
+        <option value="flow">流表</option>
+      </select>
+    </div>
+    <div class="field" id="linkField">
+      <label for="faultLink">故障链路</label>
+      <select id="faultLink"></select>
+    </div>
+    <div class="field hidden" id="hostField">
+      <label for="faultHost">故障主机</label>
+      <select id="faultHost"></select>
+    </div>
+    <div class="field hidden" id="switchField">
+      <label for="faultSwitch">目标交换机</label>
+      <select id="faultSwitch"></select>
+    </div>
+  </div>
+  <div class="toolbar-actions">
+    <button id="btnToggle" class="btn red" disabled>正在读取状态...</button>
+    <button id="btnAnalyze" class="btn blue">分析当前故障</button>
+    <span class="toolbar-spacer" aria-hidden="true"></span>
+    <button id="btnRefreshNetwork" class="btn ghost" title="仅重新检测，不创建记录" hidden>刷新状态</button>
+  </div>
+</section>
+
+<section class="panel summary" aria-label="网络状态摘要">
+  <div class="summary-item">
+    <span>当前对象</span>
+    <strong id="targetStatus" role="status">正在读取...</strong>
+  </div>
+  <div class="summary-item">
+    <span id="connectivityLabel">连通性</span>
+    <strong id="connectivity">-</strong>
+  </div>
+  <div class="summary-item">
+    <span>事件记录</span>
+    <strong id="currentEvent">-</strong>
+  </div>
+  <div class="summary-item grow">
+    <span>最近检测</span>
+    <em id="liveMeta">尚未检测当前网络</em>
+  </div>
+  <div class="summary-action"><button id="btnRestoreAll" class="btn ghost sm hidden" type="button">一键恢复全部</button></div>
+</section>
+
+<div id="msg" class="toast" role="status" aria-live="polite"></div>
+
+<div class="workbench">
+  <section class="panel result">
+    <div class="panel-head">
+      <h2>AI 分析结论</h2>
+      <div class="head-actions">
+        <button id="btnExport" class="btn ghost sm" type="button">导出记录</button>
+        <span id="sourceBadge" class="badge badge-muted">等待分析</span>
+      </div>
+    </div>
+    <div id="analysisEmpty" class="empty">先触发一次故障，再点击“分析当前故障”。</div>
+    <div id="analysisBox" class="hidden">
+      <p id="analysisMeta" class="hint"></p>
+      <div class="field"><label for="analysisVersion">分析版本</label><select id="analysisVersion"></select></div>
+      <div class="kv">
+        <div><span>故障类型</span><strong id="faultType">-</strong></div>
+        <div><span>置信度</span><strong id="confidence">-</strong><div class="conf-bar"><span id="confFill" class="conf-fill"></span></div></div>
+      </div>
+      <h3>根因</h3>
+      <p id="rootCause" class="root">-</p>
+      <p id="affectedDevices" class="hint"></p>
+      <h3>证据</h3>
+      <ul id="evidence" class="evidence"></ul>
+      <h3>建议操作</h3>
+      <div id="commands" class="commands"></div>
+      <h3>验证方式</h3>
+      <ul id="verification" class="evidence"></ul>
+      <h3>待补充信息</h3>
+      <ul id="needMoreInfo" class="evidence"></ul>
+      <div class="rate-row">
+        <span>这条结论准确吗？</span>
+        <button class="btn ghost sm" type="button" data-rating="helpful">有帮助</button>
+        <button class="btn ghost sm" type="button" data-rating="incorrect">判断有误</button>
+        <button class="btn ghost sm" type="button" data-rating="unclear">不够明确</button>
+        <span id="feedbackStatus" class="hint" role="status" aria-live="polite"></span>
+      </div>
+      <details class="raw" id="snapshotDetails">
+        <summary>证据快照（分析时的日志与网络状态）</summary>
+        <div id="snapshotMeta" class="snapshot-meta">-</div>
+        <h3>Ryu 日志（行号 | 内容）</h3>
+        <pre id="snapshotLog" class="snapshot-pre"></pre>
+        <h3>结构化事件（行号 | JSON）</h3>
+        <pre id="snapshotEvents" class="snapshot-pre"></pre>
+        <h3>拓扑与连通性</h3>
+        <pre id="snapshotState" class="snapshot-pre"></pre>
+      </details>
+    </div>
+    <details class="raw">
+      <summary>查看原始 JSON</summary>
+      <pre id="rawJson">{}</pre>
+    </details>
+  </section>
+
+  <aside class="side">
+    <section class="panel">
+      <div class="panel-head"><h2>主机连通性</h2></div>
+      <div id="pingPairs" class="pair-list"><div class="pair-empty">尚未检测</div></div>
+    </section>
+
+    <section class="panel side-links-panel">
+      <div class="panel-head">
+        <h2>链路连通状态</h2>
+        <span id="linkSummary" class="badge badge-muted">检测中</span>
+      </div>
+      <div id="linkPairs" class="pair-list link-list"><div class="pair-empty">尚未采集拓扑</div></div>
+      <div id="switchStrip" class="switch-strip hidden"></div>
+    </section>
+  </aside>
+</div>
+<script>
+const state = { eventId: null, analysisId: null, topo: null, busy: false, offset: 0, total: 0, activeEvents: [] };
+const $ = id => document.getElementById(id);
+function setBusy(busy) {
+  if(busy&&!state.busy) state.topologyRevision=(state.topologyRevision||0)+1;
+  state.busy=busy;
+  document.querySelectorAll('button, #faultMode, #faultLink, #faultHost, #faultSwitch, #analysisVersion').forEach(el=>el.disabled=busy);
+  if(!busy){ if($("btnPrev")) $("btnPrev").disabled=state.offset===0; if($("btnNext")) $("btnNext").disabled=state.offset+20>=state.total; }
+  if(state.checkingNetwork)$("btnRefreshNetwork").disabled=true;
+  if(busy) showBusy(state.actionText||"正在执行操作…"); else hideBusy();
+  syncFaultMode();
+}
+function showBusy(text){ const el=$("busy"); if(!el) return; $("busyText").textContent=text||"正在执行操作…"; el.classList.add("show"); }
+function hideBusy(){ const el=$("busy"); if(el) el.classList.remove("show"); }
+function clearAnalysis(text="当前事件尚未分析，请点击分析。") {
+  state.analysisId=null;
+  $("analysisBox").classList.add("hidden"); $("analysisEmpty").classList.remove("hidden");
+  $("analysisEmpty").textContent=text; $("rawJson").textContent="{}";
+  $("analysisVersion").innerHTML="";
+  badge($("sourceBadge"),"待分析","muted");
+}
+function eventBadge(event) {
+  const labels={active:"待排查",resolved:"已恢复",restored:"恢复操作已记录",observed:"网络检查记录",unconfirmed:"操作待确认",uncertain:"操作结果待核查",superseded:"拓扑重建前记录",triggered:"已触发"};
+  badge($("eventStatus"),`记录：${labels[event.status]||"历史事件"}`,["resolved","restored"].includes(event.status)?"ok":"muted");
+}
+
+async function api(path, options={}) {
+  const {timeoutMs = path==="/api/analyze"?180000:options.method==="POST"?65000:30000, ...requestOptions}=options;
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),timeoutMs);
+  const opts = {...requestOptions, signal:controller.signal, headers:{...(options.headers||{})}};
+  if (opts.body) opts.headers["Content-Type"] = "application/json";
+  try {
+    const res = await fetch(path, opts);
+    if (res.status === 401) { location.href = "/login"; throw new Error("请先登录"); }
+    const data = await res.json();
+    if (!res.ok) {const error=new Error(data.detail || data.error || `HTTP ${res.status}`);error.status=res.status;throw error;}
+    return data;
+  } catch(error) {
+    if(controller.signal.aborted) throw new Error(options.method==="POST"
+      ?"请求超时，操作结果待核查；请刷新网络状态，勿重复提交。"
+      :"读取超时，请稍后重试；网络服务可能仍在检测。");
+    throw error;
+  } finally {clearTimeout(timer);}
+}
+function badge(el, text, type) { el.textContent = text; el.className = `badge badge-${type}`; }
+let toastTimer=null;
+function msg(text,type="info"){
+  if(state.busy && String(text).startsWith("正在")) return;
+  const el=$("msg"); if(!el) return;
+  clearTimeout(toastTimer);
+  el.textContent=text;
+  el.className=`toast show ${type}`;
+  void el.offsetWidth;
+  el.classList.add("flash");
+  el.addEventListener("animationend",()=>el.classList.remove("flash"),{once:true});
+  if(type==="ok"||type==="info"){
+    toastTimer=setTimeout(()=>el.classList.remove("show"),5000);
+  }
+}
+function restorableFaults(){
+  const t=state.topo||{}, links=t.links||[], hosts=t.hosts||[];
+  const names=new Set((t.switches||[]).map(s=>s.name));
+  const items=[];
+  links.filter(l=>l.status==="down"&&names.has(l.src)&&names.has(l.dst)).forEach(l=>items.push({kind:"topo",type:"link_up",src:l.src,dst:l.dst}));
+  hosts.filter(h=>h.status==="down").forEach(h=>items.push({kind:"topo",type:"host_up",src:h.name,dst:""}));
+  (state.activeEvents||[]).filter(e=>e.type==="flow_error").forEach(e=>items.push({kind:"flow",type:"ack",event_id:e.id,src:e.src,dst:""}));
+  return items;
+}
+function renderPairList(ping){
+  const box=$("pingPairs"); if(!box) return;
+  const results=(ping&&ping.results)||[];
+  box.innerHTML="";
+  if(!results.length){ box.innerHTML='<div class="pair-empty">尚未检测</div>'; return; }
+  results.forEach(r=>{
+    const row=document.createElement("div");
+    row.className="pair "+(r.ok?"pair-ok":"pair-fail");
+    const name=document.createElement("span"); name.textContent=`${r.src} → ${r.dst}`;
+    const state=document.createElement("strong"); state.textContent=r.ok?"可达":"不可达";
+    row.append(name,state);
+    box.appendChild(row);
+  });
+}
+async function loadPingPairs(){
+  const btn=$("btnPingCheck");
+  if(btn) btn.disabled=true;
+  msg("正在检测主机连通性…","info");
+  try{
+    const data=await api("/api/pingall",{timeoutMs:40000});
+    renderPairList(data);
+    const total=data.total??0, received=data.received??0;
+    msg(total?`连通性检测完成：${received}/${total} 条通路可达`:"连通性检测完成", total&&received<total?"warn":"ok");
+  }catch(e){
+    renderPairList(null);
+    msg(e.message||"连通性检测失败","error");
+  }finally{ if(btn) btn.disabled=false; }
+}
+
+async function loadActiveFaults(){
+  try{ const data=await api("/api/faults/active",{timeoutMs:10000}); state.activeEvents=data.events||[]; }
+  catch(e){ state.activeEvents=[]; }
+  updateRestoreButton();
+}
+function updateRestoreButton(){
+  const btn=$("btnRestoreAll"); if(!btn) return;
+  const items=restorableFaults();
+  btn.classList.toggle("hidden", items.length===0);
+  btn.textContent=items.length?`一键恢复全部（${items.length}）`:"一键恢复全部";
+  btn.disabled=state.busy||items.length===0;
+}
+function restoreAll(){
+  if(state.busy) return;
+  const items=restorableFaults();
+  if(!items.length){ msg("当前没有可恢复的故障对象","info"); return; }
+  const names=items.map(i=>i.kind==="flow"?`${i.src} 流表错误`:(i.type==="link_up"?`${i.src}-${i.dst}`:i.src)).join("、");
+  openDialog({
+    title: "恢复全部故障",
+    note: `将依次恢复 ${items.length} 个故障对象：${names}。`,
+    confirmText: "恢复",
+    onSubmit: () => doRestoreAll(items)
+  });
+}
+
+async function doRestoreAll(items){
+  state.actionText="正在恢复故障…"; setBusy(true); msg(`正在恢复 ${items.length} 个故障对象…`,"info");
+  let ok=0, fail=0;
+  for(const it of items){
+    try{
+      if(it.kind==="flow"){ await api("/api/faults/ack",{method:"POST",body:JSON.stringify({event_id:it.event_id}),timeoutMs:20000}); }
+      else{ await api("/api/faults/trigger",{method:"POST",body:JSON.stringify({type:it.type,src:it.src,dst:it.dst}),timeoutMs:40000}); }
+      ok++;
+    }
+    catch(e){ fail++; }
+  }
+  setBusy(false);
+  msg(fail?`已提交 ${ok} 个恢复，${fail} 个失败，请刷新状态核查`:`已提交 ${ok} 个恢复操作`, fail?"warn":"ok");
+  await loadFaultTargets();
+  await loadHistory();
+  await refreshNetwork({background:false});
+  await loadActiveFaults();
+  await loadPingPairs();
+  updateRestoreButton();
+}
+function openDialog(opts) {
+  const mask = document.createElement("div");
+  mask.className = "modal-mask";
+  const card = document.createElement("div");
+  card.className = "modal-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-modal", "true");
+  const title = document.createElement("p");
+  title.textContent = opts.title;
+  card.appendChild(title);
+  if (opts.note) { const note = document.createElement("small"); note.textContent = opts.note; card.appendChild(note); }
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button"; cancel.className = "btn ghost"; cancel.textContent = "取消";
+  cancel.onclick = () => mask.remove();
+  const ok = document.createElement("button");
+  ok.type = "button"; ok.className = "btn"; ok.textContent = opts.confirmText || "确定";
+  ok.onclick = () => { mask.remove(); if (opts.onSubmit) opts.onSubmit(); };
+  actions.append(cancel, ok);
+  card.appendChild(actions);
+  mask.appendChild(card);
+  mask.onclick = event => { if (event.target === mask) mask.remove(); };
+  document.body.appendChild(mask);
+}
+function fmtTime(v) {
+  if (!v) return "-";
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function fmtShort(v) {
+  if (!v) return "-";
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  const p = n => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function esc(v) { return String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function list(id, items) {
+  const el=$(id); el.innerHTML="";
+  (Array.isArray(items)&&items.length?items:["无"]).forEach(v=>{
+    const li=document.createElement("li"); li.textContent=v; el.appendChild(li);
+  });
+}
+const RISK_LABELS = { low: "低风险", medium: "中风险", high: "高风险" };
+async function copyText(value) {
+  if(navigator.clipboard&&window.isSecureContext) return navigator.clipboard.writeText(value);
+  const input=document.createElement("textarea");input.value=value;input.style.position="fixed";input.style.opacity="0";
+  document.body.appendChild(input);input.select();
+  try{if(!document.execCommand("copy"))throw new Error("复制失败");}finally{input.remove();}
+}
+function renderCommands(items) {
+  const box=$("commands"); box.innerHTML="";
+  if (!Array.isArray(items)||!items.length) { box.textContent="无"; return; }
+  items.forEach(item=>{
+    const rawRisk = String(item.risk||"").toLowerCase();
+    const risk = ["low","medium","high"].includes(rawRisk) ? rawRisk : "medium";
+    const row=document.createElement("div"); row.className="cmd";
+    const text=document.createElement("div");
+    text.innerHTML=`<div class="cmd-head"><span class="cmd-purpose">${esc(item.purpose||"建议操作")}</span><span class="risk risk-${risk}">${RISK_LABELS[risk]}</span></div><code>${esc(item.command||"")}</code>`;
+    const btn=document.createElement("button"); btn.className="btn ghost"; btn.textContent="复制";
+    btn.onclick=async()=>{ try{ await copyText(item.command||""); btn.textContent="已复制"; setTimeout(()=>btn.textContent="复制",1000); }catch(e){ msg("复制失败，请手动选择命令复制","warn"); } };
+    row.append(text,btn); box.appendChild(row);
+  });
+}
+function renderPing(ping) {
+  if (!ping) { $("connectivity").textContent="-"; return; }
+  if (ping.available === false) { $("connectivity").textContent="控制服务不可用"; return; }
+  $("connectivity").textContent=`${ping.received??0}/${ping.total??0} 可达${ping.complete===false?`（仅检测 ${ping.tested??0} 条）`:`（丢包 ${ping.dropped_percent??0}%）`}`;
+}
+function renderSnapshot(snapshot) {
+  const box=$("snapshotDetails");
+  if(!snapshot){ box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+
+  const meta=[`采集时间 ${fmtTime(snapshot.captured_at)}`];
+  if(snapshot.event) meta.push(`事件 #${snapshot.event.id??"-"} ${snapshot.event.type||""}`.trim());
+  if(snapshot.warnings&&snapshot.warnings.length) meta.push(`告警 ${snapshot.warnings.length} 条`);
+  $("snapshotMeta").textContent=meta.join(" · ");
+
+  const lines=(snapshot.ryu_log&&snapshot.ryu_log.lines)||[];
+  $("snapshotLog").textContent=lines.length
+    ? lines.map(item=>`${String(item.line_no).padStart(6," ")} | ${item.text}`).join("\n")
+    : "(没有可用的 Ryu 日志行)";
+
+  const events=(snapshot.structured_events&&snapshot.structured_events.items)||[];
+  $("snapshotEvents").textContent=events.length
+    ? events.map(item=>`${String(item.line_no).padStart(6," ")} | ${JSON.stringify(item.event)}`).join("\n")
+    : "(没有结构化事件)";
+
+  const topo=snapshot.topology||{};
+  const ping=snapshot.ping||{};
+  const hostText=(topo.hosts||[]).map(h=>`${h.name}:${h.status||"unknown"}`).join(", ")||"-";
+  const downLinks=(topo.links||[]).filter(l=>l.status==="down").map(l=>`${l.src}-${l.dst}`).join(", ")||"无";
+  const pingText=ping.available===false?"控制服务不可用":`${ping.received??0}/${ping.total??0} 可达${ping.complete===false?`（仅检测 ${ping.tested??0} 条）`:`（丢包 ${ping.dropped_percent??0}%）`}`;
+  $("snapshotState").textContent=[
+    `主机状态：${hostText}`,
+    `故障链路：${downLinks}`,
+    `连通性：${pingText}`,
+    `采集告警：${(snapshot.warnings||[]).join("；")||"无"}`
+  ].join("\n");
+}
+function renderAnalysis(data) {
+  const a=data.analysis||{};
+  state.analysisId=data.analysis_id || a.analysis_id;
+  const snapshot=data.snapshot || a.snapshot || null;
+  $("analysisEmpty").classList.add("hidden"); $("analysisBox").classList.remove("hidden");
+  $("analysisEmpty").textContent="先触发一次故障，再点击“分析当前故障”。";
+  $("faultType").textContent=(window.nhFaultLabel?a.fault_type?window.nhFaultLabel(a.fault_type):"-":(a.fault_type||"-"));
+  const pct=Math.max(0,Math.min(100,Math.round(Number(a.confidence??0)*100)));
+  $("confidence").textContent=`${pct}%`;
+  if($("confFill")) $("confFill").style.width=`${pct}%`;
+  $("rootCause").textContent=a.root_cause||"-";
+  $("affectedDevices").textContent=`定位设备：${(a.affected_devices||[]).join("、")||"暂无明确定位"}`;
+  list("evidence",a.evidence); renderCommands(a.suggested_commands); list("verification",a.verification); list("needMoreInfo",a.need_more_info);
+  renderSnapshot(snapshot);
+  $("analysisMeta").textContent=[snapshot?`证据时间：${fmtTime(snapshot.captured_at)}`:"", a.model||data.model||"", `${a.duration_ms??data.duration_ms??0} ms`, a.llm_error||data.llm_error ? `模型未完成：${a.llm_error||data.llm_error}` : ""].filter(Boolean).join(" · ");
+  const feedbackComment=$("feedbackComment"); if(feedbackComment) feedbackComment.value=a.feedback?.comment||"";
+  const sourceText = data.source === "llm" ? (a.model||data.model||"大模型") : data.source === "stored" ? "上次分析" : "规则降级（非大模型）";
+  const sourceType = data.source === "llm" ? "ok" : data.source === "stored" ? "muted" : "warn";
+  badge($("sourceBadge"), sourceText, sourceType);
+  const rawAnalysis={...a};
+  delete rawAnalysis.snapshot;
+  $("rawJson").textContent=JSON.stringify({analysis:rawAnalysis, source:data.source, warnings:data.warnings||[]},null,2);
+}
+async function health() {
+  try { const data=await api("/api/health/details"); badge($("backendStatus"),data.ok?"采集服务正常":"部分采集服务不可用",data.ok?"ok":"warn"); }
+  catch(e){ badge($("backendStatus"),"后端异常","error"); msg(e.message,"error"); }
+}
+function syncFaultMode() {
+  const mode = $("faultMode").value;
+  $("linkField").classList.toggle("hidden", mode !== "link");
+  $("hostField").classList.toggle("hidden", mode !== "host");
+  $("switchField").classList.toggle("hidden", mode !== "flow");
+  const t=state.topo||{}, button=$("btnToggle");
+  let target, label;
+  if(mode==="link") {
+    const [src,dst]=$("faultLink").value.split("|");
+    target=(t.links||[]).find(l=>(l.src===src&&l.dst===dst)||(l.src===dst&&l.dst===src));
+    label=src&&dst?`${src} - ${dst}`:"未选择链路";
+  } else if(mode==="host") {
+    label=$("faultHost").value||"未选择主机";
+    target=(t.hosts||[]).find(h=>h.name===label);
+  } else {
+    label=$("faultSwitch").value||"未选择交换机";
+    target=(t.switches||[]).find(s=>s.name===label);
+  }
+  const actual=state.topologyUnavailable?"unknown":target?.status||"unknown";
+  if(mode==="flow") {
+    $("targetStatus").textContent=`${label} · ${!target||state.topologyUnavailable?"状态未知":target.connected===false?"控制器未连接":"流表错误按次注入"}`;
+    button.textContent="注入流表错误";button.className="btn red";button.dataset.action="down";
+    button.disabled=state.busy||!target||state.topologyUnavailable||target.connected===false;
+  } else {
+    const statusText={up:"接口正常",down:"已断开",unknown:"状态未知，请刷新确认"}[actual]||"状态未知";
+    $("targetStatus").textContent=`${label} · ${statusText}`;
+    $("targetStatus").style.color=actual==="up"?"var(--green)":actual==="down"?"var(--red)":"var(--muted)";
+    button.dataset.action=actual==="down"?"up":actual==="up"?"down":"refresh";
+    button.textContent=actual==="down"?(mode==="host"?"恢复此主机":"恢复此链路"):actual==="up"?(mode==="host"?"模拟主机不可达":"断开此链路"):"状态未知，点击重新检测";
+    button.className=`btn ${actual==="down"?"green":actual==="up"?"red":"ghost"}`;
+    button.disabled=state.busy;
+  }
+  if(state.busy) button.textContent=state.actionText||"正在处理，请稍候...";
+}
+function renderLinkStates(topo) {
+  const box = $("linkPairs"), summary = $("linkSummary"), swStrip = $("switchStrip");
+  if (!box) return;
+  if (!topo || topo.available === false) {
+    box.innerHTML = '<div class="pair-empty">控制服务暂不可用</div>';
+    if (summary) badge(summary, "未采集", "muted");
+    if (swStrip) swStrip.classList.add("hidden");
+    return;
+  }
+  const switches = topo.switches || [];
+  const swNames = new Set(switches.map(s => s.name));
+  const links = [...(topo.links || [])].sort((a, b) => {
+    const aCore = swNames.has(a.src) && swNames.has(a.dst) ? 0 : 1;
+    const bCore = swNames.has(b.src) && swNames.has(b.dst) ? 0 : 1;
+    return aCore - bCore || `${a.src}-${a.dst}`.localeCompare(`${b.src}-${b.dst}`);
+  });
+  box.innerHTML = "";
+  if (!links.length) {
+    box.innerHTML = '<div class="pair-empty">当前拓扑无链路</div>';
+    if (summary) badge(summary, "0 条链路", "muted");
+  } else {
+    let upCount = 0, downCount = 0;
+    links.forEach(l => {
+      const st = l.status || "unknown";
+      if (st === "up") upCount++;
+      else if (st === "down") downCount++;
+      const isCore = swNames.has(l.src) && swNames.has(l.dst);
+      const row = document.createElement("div");
+      row.className = "pair link-row " + (st === "up" ? "pair-ok" : st === "down" ? "pair-fail" : "pair-unknown");
+      const intfText = l.src_intf && l.dst_intf ? `${l.src_intf} · ${l.dst_intf}` : (isCore ? "交换机链路" : "主机接入");
+      row.innerHTML = `<div class="link-row-main"><span>${esc(l.src)} ↔ ${esc(l.dst)}</span><small>${esc(intfText)}</small></div><strong>${st === "up" ? "正常" : st === "down" ? "已断开" : "未知"}</strong>`;
+      if (isCore) {
+        row.classList.add("clickable");
+        row.title = `点击在上方选中链路 ${l.src} - ${l.dst}`;
+        row.onclick = () => {
+          $("faultMode").value = "link";
+          const val1 = `${l.src}|${l.dst}`, val2 = `${l.dst}|${l.src}`;
+          const opt = Array.from($("faultLink").options).find(o => o.value === val1 || o.value === val2);
+          if (opt) $("faultLink").value = opt.value;
+          syncFaultMode();
+        };
+      }
+      box.appendChild(row);
+    });
+    if (summary) {
+      if (downCount > 0) badge(summary, `${downCount} 条断开`, "error");
+      else if (upCount === links.length) badge(summary, `${upCount}/${links.length} 正常`, "ok");
+      else badge(summary, `${upCount}/${links.length} 正常`, "warn");
+    }
+  }
+  if (swStrip) {
+    swStrip.innerHTML = "";
+    if (!switches.length) {
+      swStrip.classList.add("hidden");
+    } else {
+      swStrip.classList.remove("hidden");
+      switches.forEach(sw => {
+        const chip = document.createElement("span");
+        const ok = sw.connected === true;
+        const bad = sw.connected === false;
+        chip.className = "sw-chip " + (ok ? "sw-ok" : bad ? "sw-err" : "sw-muted");
+        chip.textContent = `${sw.name} ${ok ? "在线" : bad ? "断开" : "未知"}`;
+        swStrip.appendChild(chip);
+      });
+    }
+  }
+}
+
+function renderLive(data) {
+  state.topo=data.topology||{};state.topologyUnavailable=state.topo.available===false;
+  state.livePing=data.ping;
+  renderPing(data.ping);
+  renderLinkStates(state.topo);
+  $("connectivityLabel").textContent="当前网络连通性";
+  $("liveMeta").textContent=`检测时间：${data.captured_at?fmtTime(data.captured_at):new Date().toLocaleTimeString()}${data.warnings?.length?` · ${data.warnings.join("；")}`:""}`;
+  syncFaultMode();
+}
+async function refreshNetwork({background=false}={}) {
+  if(state.busy||state.checkingNetwork)return;
+  state.checkingNetwork=true;
+  if(!background){state.actionText="正在检测当前网络...";setBusy(true);}
+  const revision=state.topologyRevision||0;
+  $("btnRefreshNetwork").disabled=true;
+  $("liveMeta").textContent="正在检测当前网络；失败通路最多重试一次...";
+  try {
+    const data=await api("/api/network/state");
+    if(revision!==(state.topologyRevision||0))return;
+    renderLive(data);
+    if(!background)msg(data.warnings?.length?data.warnings.join("；"):"当前网络状态和丢包率已更新",data.warnings?.length?"warn":"ok");
+  } catch(e){if(revision===(state.topologyRevision||0)){if(e.status!==409)renderPing({available:false});$("liveMeta").textContent=e.message;if(!background)msg(e.message,e.status===409?"warn":"error");}}
+  finally{state.checkingNetwork=false;if(!background){state.actionText=null;setBusy(false);}$("btnRefreshNetwork").disabled=state.busy;}
+}
+async function loadFaultTargets() {
+  if(state.loadingTargets||state.busy||state.checkingNetwork) return;
+  state.loadingTargets=true;
+  const revision=state.topologyRevision||0;
+  try {
+    const data=await api("/api/topology",{timeoutMs:12000});
+    if(data.busy||state.busy||revision!==(state.topologyRevision||0))return;
+    state.topo=data.topology||{};state.topologyUnavailable=false;
+    renderLinkStates(state.topo);
+    const t=state.topo, switches=t.switches||[], links=t.links||[], hosts=t.hosts||[];
+    const names=new Set(switches.map(s=>s.name));
+    const linkSel=$("faultLink"), hostSel=$("faultHost"), switchSel=$("faultSwitch");
+    const curLink=linkSel.value, curHost=hostSel.value, curSwitch=switchSel.value;
+    linkSel.innerHTML=""; hostSel.innerHTML=""; switchSel.innerHTML="";
+    links.filter(l=>names.has(l.src)&&names.has(l.dst)).forEach(l=>{
+      const o=document.createElement("option"); o.value=`${l.src}|${l.dst}`; o.textContent=`${l.src} - ${l.dst}（${({up:"正常",down:"已断开"})[l.status]||"未知"}）`; linkSel.appendChild(o);
+    });
+    hosts.forEach(h=>{
+      const o=document.createElement("option"); o.value=h.name;
+      o.textContent=`${h.name}（${({down:"不可达",up:"正常"})[h.status]||"未知"}）`; hostSel.appendChild(o);
+    });
+    switches.forEach(s=>{
+      const o=document.createElement("option"); o.value=s.name; o.textContent=`${s.name}（${s.connected===false ? "未连接" : "正常"}）`; switchSel.appendChild(o);
+    });
+    if(curLink) linkSel.value=curLink;
+    if(curHost) hostSel.value=curHost;
+    if(curSwitch) switchSel.value=curSwitch;
+    if(!linkSel.value && linkSel.options.length) linkSel.selectedIndex=0;
+    if(!hostSel.value && hostSel.options.length) hostSel.selectedIndex=0;
+    if(!switchSel.value && switchSel.options.length) switchSel.selectedIndex=0;
+    updateRestoreButton();
+  } catch(e){if(!state.busy&&revision===(state.topologyRevision||0)){state.topologyUnavailable=true;msg(e.message,"error");} }
+  finally {state.loadingTargets=false;syncFaultMode();}
+}
+async function triggerFault(action) {
+  if(state.busy) return;
+  const mode=$("faultMode").value;
+  let src, dst, type;
+
+  if(mode === "host"){
+    src=$("faultHost").value;
+    if(!src){ msg("当前没有可用的主机","warn"); return; }
+    dst="";
+    type = action === "down" ? "host_down" : "host_up";
+  } else if(mode === "flow"){
+    src=$("faultSwitch").value;
+    if(!src){ msg("当前没有可用的交换机","warn"); return; }
+    dst="";
+    type = "flow_error";
+  } else {
+    const val=$("faultLink").value;
+    if(!val){ msg("当前没有可用的交换机链路","warn"); return; }
+    [src,dst]=val.split("|");
+    type = action === "down" ? "link_down" : "link_up";
+  }
+
+  try {
+    state.actionText=action==="up"?"正在恢复并验证连通性...":"正在注入故障并检测...";
+    setBusy(true);
+    renderPing(null);$("liveMeta").textContent="网络操作进行中，等待新的连通性检测结果...";
+    msg("正在执行故障操作...","info");
+    const data=await api("/api/faults/trigger",{method:"POST",body:JSON.stringify({type,src,dst})});
+    state.eventId=data.event_id;
+    state.offset=0; clearAnalysis();
+    $("currentEvent").textContent=`#${data.event_id} · ${type}`;
+    renderLive(data);
+    const isDown = action === "down";
+    const statusText = mode === "host"
+      ? (isDown ? "主机已不可达" : "主机已恢复")
+      : mode === "flow"
+      ? (data.control.confirmed?"已确认流表错误":"流表请求已发送，错误待确认")
+      : (isDown ? "链路已断开" : "链路已恢复");
+    badge($("eventStatus"), data.status==="uncertain"?"操作结果待核查":data.status==="unconfirmed"?"操作待确认":statusText, data.warnings?.length||isDown ? "warn" : "ok");
+    msg(data.warnings?.length?`已保存操作记录；${data.warnings.join("；")}`:"操作成功，可以点击分析。",data.warnings?.length?"warn":"ok");
+    $("rawJson").textContent=JSON.stringify(data,null,2);
+    await loadHistory();
+  } catch(e){
+    if(e.status===409){renderPing(state.livePing);$("liveMeta").textContent="网络正在检测，本次操作未执行；暂显示上次检测结果。";msg(e.message,"warn");}
+    else{state.topologyUnavailable=true;renderPing({available:false});$("liveMeta").textContent="本次操作结果待核查，请刷新网络状态";msg(e.message,"error");}
+  }
+  finally {state.actionText=null;setBusy(false);await loadFaultTargets();}
+}
+async function analyzeCurrent() {
+  if(state.busy) return;
+  if(!state.eventId){ msg("请先触发故障","warn"); return; }
+  state.actionText="正在分析故障…"; setBusy(true); msg("正在根据事件原始证据分析...","info");
+  try {
+    const data=await api("/api/analyze",{method:"POST",body:JSON.stringify({event_id:state.eventId,mode:"original"})});
+    renderAnalysis(data);
+    const degraded=(data.warnings&&data.warnings.length)?"（部分实时证据缺失，已降级分析）":"";
+    const text=data.source==="llm"?`大模型分析完成${degraded}`:`已回退 Mock：${data.llm_error||"未知原因"}${degraded}`;
+    msg(text, data.source==="llm"&&!degraded?"ok":"warn");
+    await loadHistory();
+    await loadVersions();
+  } catch(e){ msg(e.message,"error"); }
+  finally { setBusy(false); }
+}
+async function loadHistory() {
+  loadActiveFaults();
+  const body = $("historyBody");
+  if (!body) return;
+  try {
+    const data=await api(`/api/history?limit=20&offset=${state.offset}`), items=data.items||[];
+    state.total=data.total||0;
+    $("historyPage").textContent=`${state.total?state.offset+1:0}–${Math.min(state.offset+20,state.total)} / ${state.total} 条`;
+    $("btnPrev").disabled=state.busy||state.offset===0; $("btnNext").disabled=state.busy||state.offset+20>=state.total;
+    body.innerHTML="";
+    if(!items.length){ body.innerHTML='<tr><td colspan="4" class="empty-cell">暂无记录</td></tr>'; return; }
+    items.forEach(item=>{
+      const tr=document.createElement("tr"); tr.dataset.eventId=item.id;
+      const status=({active:"待排查",resolved:"已恢复",restored:"恢复操作",observed:"网络检查",unconfirmed:"待确认",uncertain:"结果待核查",superseded:"拓扑重建前记录",triggered:"已触发"})[item.status]||item.status;
+      tr.innerHTML=`<td>#${esc(item.id)}</td><td>${esc(item.type||"-")} / ${esc(status||"-")}</td><td>${esc(item.root_cause||"未分析")}<br><small>${item.source==="llm"?"大模型":item.source==="mock"?"规则降级":""}</small></td><td>${esc(fmtShort(item.created_at))}</td>`;
+      tr.onclick=()=>loadHistoryDetail(item);
+      tr.title="点击查看该事件的分析结果";
+      body.appendChild(tr);
+    document.querySelectorAll("#historyBody tr").forEach(r=>r.classList.toggle("active", r.dataset.eventId===String(state.eventId)));
+    });
+  } catch(e){ msg(e.message,"error"); }
+}
+
+async function loadHistoryDetail(item) {
+  if(state.busy) return;
+  setBusy(true); clearAnalysis("正在读取历史证据...");
+  const id = item.id;
+  state.eventId = id;
+  document.querySelectorAll("#historyBody tr").forEach(r=>r.classList.toggle("active", r.dataset.eventId===String(id)));
+  $("currentEvent").textContent = `#${id} · ${item.type}`;
+  try {
+    const data = await api(`/api/history/${id}`);
+    eventBadge(data.event);
+    if (data.analysis) {
+      const stored = data.analysis.source;
+      const source = stored === "llm" || stored === "mock" ? stored : "stored";
+      renderAnalysis({ analysis: data.analysis, source });
+      msg(`已加载历史事件 #${id} 的最近一次分析。`, "ok");
+      fillVersions(data.versions);
+    } else {
+      $("analysisBox").classList.add("hidden");
+      $("analysisEmpty").classList.remove("hidden");
+      $("analysisEmpty").textContent = "该历史事件还没有分析结果，可点击“分析当前故障”生成。";
+      badge($("sourceBadge"), "未分析", "muted");
+      $("rawJson").textContent = JSON.stringify(data, null, 2);
+      msg(`历史事件 #${id} 还没有分析结果`, "warn");
+    }
+  } catch (e) { msg(e.message, "error"); }
+  finally { setBusy(false); }
+}
+async function loadInitialState() {
+  const targetEventId = new URLSearchParams(location.search).get("event_id");
+  if (targetEventId && /^\d+$/.test(targetEventId)) {
+    await loadHistoryDetail({ id: Number(targetEventId), type: "历史事件" });
+    return;
+  }
+  const revision=state.topologyRevision||0;
+  msg("正在读取最近记录...", "info");
+  try {
+    const data = await api("/api/state?include_network=false",{timeoutMs:10000});
+    if(state.busy||revision!==(state.topologyRevision||0))return;
+
+    if (data.latest_event) {
+      eventBadge(data.latest_event);
+      state.eventId = data.latest_event.id;
+      $("currentEvent").textContent = `#${data.latest_event.id} · ${data.latest_event.type}`;
+
+      if (data.latest_analysis) {
+        const stored = data.latest_analysis.source;
+        const source = stored === "llm" || stored === "mock" ? stored : "stored";
+        renderAnalysis({ analysis: data.latest_analysis, source });
+        await loadVersions();
+        msg("已显示最近一次分析结果。", "ok");
+      } else {
+        $("analysisBox").classList.add("hidden");
+        $("analysisEmpty").classList.remove("hidden");
+        $("analysisEmpty").textContent="最近一次故障还没有分析结果，点击“分析当前故障”生成。";
+        badge($("sourceBadge"), "待分析", "muted");
+        msg("最近一次故障还没有分析结果，可点击“分析当前故障”。", "info");
+      }
+    } else {
+      $("currentEvent").textContent = "暂无事件";
+      msg("当前没有故障事件，请先触发一次故障。", "info");
+    }
+  } catch (error) {
+    if(!state.busy&&revision===(state.topologyRevision||0))msg(error.message, "error");
+  }
+}
+
+function fillVersions(versions) {
+  const select=$("analysisVersion"); select.innerHTML="";
+  (versions||[]).forEach(v=>{const o=document.createElement("option");o.value=v.id;o.textContent=`#${v.id} · ${fmtTime(v.created_at)} · ${v.source==="llm"?v.model||"大模型":"规则降级"}`;select.appendChild(o);});
+  if(state.analysisId) select.value=String(state.analysisId);
+}
+async function loadVersions() {
+  const data=await api(`/api/history/${state.eventId}`); fillVersions(data.versions);
+}
+async function observeCurrent() {
+  if(state.busy) return;
+  state.actionText="正在采集当前网络…"; setBusy(true); msg("正在重新采集当前网络...","info");
+  try {
+    const data=await api("/api/faults/trigger",{method:"POST",body:JSON.stringify({type:"observe",src:"",dst:""})});
+    state.eventId=data.event_id; state.offset=0; clearAnalysis();
+    $("currentEvent").textContent=`#${data.event_id} · 当前网络检查`;
+    badge($("eventStatus"),"已保存当前网络证据","muted");renderLive(data);
+    await loadHistory();
+  } catch(e) { msg(e.message,"error"); setBusy(false); return; }
+  setBusy(false); await analyzeCurrent();
+}
+$("btnRestoreAll").onclick=restoreAll;
+$("msg").onclick=()=>$("msg").classList.remove("show");
+$("analysisVersion").onchange=async()=>{
+  if(state.busy) return; setBusy(true);
+  try {const data=await api(`/api/analyses/${$("analysisVersion").value}`);renderAnalysis({...data,source:data.analysis.source});}
+  catch(e){msg(e.message,"error");} finally{setBusy(false);}
+};
+document.querySelectorAll('[data-rating]').forEach(button=>button.onclick=async()=>{
+  if(state.busy||!state.analysisId)return;setBusy(true);
+  try {
+    await api(`/api/analyses/${state.analysisId}/feedback`,{method:"POST",body:JSON.stringify({rating:button.dataset.rating,comment:(document.getElementById("feedbackComment")?.value||"")})});
+    $("feedbackStatus").textContent=`反馈已保存：${button.textContent}`;
+  } catch(e){msg(e.message,"error");} finally{setBusy(false);}
+});
+$("btnExport").onclick=async()=>{
+  if(state.busy||!state.eventId)return;setBusy(true);
+  try {
+    const data=await api(`/api/history/${state.eventId}/export`);
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+    const link=document.createElement("a");link.href=url;link.download=`nethelper-event-${state.eventId}.json`;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  } catch(e){msg(e.message,"error");} finally{setBusy(false);}
+};
+if($("btnPrev")) $("btnPrev").onclick=async()=>{if(!state.busy){state.offset=Math.max(0,state.offset-20);await loadHistory();}};
+if($("btnNext")) $("btnNext").onclick=async()=>{if(!state.busy&&state.offset+20<state.total){state.offset+=20;await loadHistory();}};
+
+$("faultMode").onchange=syncFaultMode;
+$("faultLink").onchange=syncFaultMode;
+$("faultHost").onchange=syncFaultMode;
+$("faultSwitch").onchange=syncFaultMode;
+$("btnToggle").onclick=()=>$("btnToggle").dataset.action==="refresh"?refreshNetwork():triggerFault($("btnToggle").dataset.action);
+$("btnRefreshNetwork").onclick=refreshNetwork;
+$("btnAnalyze").onclick=analyzeCurrent;
+if($("btnHistory")) $("btnHistory").onclick=()=>{state.offset=0;loadHistory();};
+syncFaultMode();
+Promise.allSettled([health(),loadFaultTargets(),loadHistory(),loadInitialState()]).then(()=>{refreshNetwork({background:true});loadPingPairs();});
+if($("btnPingCheck")) $("btnPingCheck").onclick=loadPingPairs;
+setInterval(loadFaultTargets, 3000);
+</script>
+<script src="/auth.js"></script>
+<div id="busy" class="busy busy-inline" role="status" aria-live="polite"><span class="spinner"></span><span id="busyText">正在处理…</span></div>
+<script src="/shell.js?v=24"></script>
+</body>
+</html>

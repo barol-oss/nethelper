@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 个人中心</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<div class="account-tabs">
+  <div class="seg" role="tablist" aria-label="个人中心分区">
+    <button type="button" class="seg-btn active" data-tab="profile">个人资料</button>
+    <button type="button" class="seg-btn" data-tab="security">安全与访问</button>
+  </div>
+</div>
+
+<div class="tab-pane doc-stack" data-pane="profile">
+  <section class="panel profile-card">
+    <div class="profile-hero">
+      <div class="avatar" id="avatar">U</div>
+      <div class="profile-main">
+        <strong id="username">-</strong>
+        <div class="profile-tags">
+          <span class="role" id="roleBadge">-</span>
+        </div>
+      </div>
+      <button id="logout" class="btn ghost" type="button">退出登录</button>
+    </div>
+    <div class="profile-meta">
+      <div><span>注册时间</span><strong id="createdAt">-</strong></div>
+      <div><span>账号权限</span><strong id="roleText">-</strong></div>
+      <div><span>登录状态</span><strong>已登录</strong></div>
+    </div>
+  </section>
+
+  <section class="panel fb-card">
+    <div class="panel-head"><h2>我的反馈</h2></div>
+    <div class="fb-stats">
+      <div><span>有帮助</span><strong id="fbHelpful">0</strong></div>
+      <div><span>判断有误</span><strong id="fbIncorrect">0</strong></div>
+      <div><span>不够明确</span><strong id="fbUnclear">0</strong></div>
+      <div class="fb-acc"><span>人工确认准确率</span><strong id="fbAccuracy">—</strong></div>
+    </div>
+    <p class="hint" id="fbNote">还没有反馈</p>
+  </section>
+</div>
+
+<div class="tab-pane doc-stack hidden" data-pane="security">
+  <div class="account-row">
+    <section class="panel">
+      <div class="panel-head"><h2>修改密码</h2></div>
+      <form id="pwdForm">
+        <div class="field-row">
+          <div class="field">
+            <label for="oldPwd">当前密码</label>
+            <div class="pwd-wrap">
+              <input id="oldPwd" type="password" autocomplete="current-password" required>
+              <button type="button" class="pwd-eye" data-toggle-pwd="oldPwd" aria-label="显示或隐藏密码" title="显示/隐藏密码"></button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="newPwd">新密码</label>
+            <div class="pwd-wrap">
+              <input id="newPwd" type="password" autocomplete="new-password" placeholder="至少 8 位，含大小写字母和特殊符号" required>
+              <button type="button" class="pwd-eye" data-toggle-pwd="newPwd" aria-label="显示或隐藏密码" title="显示/隐藏密码"></button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="confirmPwd">确认新密码</label>
+            <div class="pwd-wrap">
+              <input id="confirmPwd" type="password" autocomplete="new-password" required>
+              <button type="button" class="pwd-eye" data-toggle-pwd="confirmPwd" aria-label="显示或隐藏密码" title="显示/隐藏密码"></button>
+            </div>
+          </div>
+        </div>
+        <ul id="pwdRule" class="pwd-rules" aria-live="polite" style="margin-bottom:12px">
+          <li data-rule="len">至少 8 位</li>
+          <li data-rule="upper">包含大写字母</li>
+          <li data-rule="lower">包含小写字母</li>
+          <li data-rule="special">包含特殊符号</li>
+        </ul>
+        <div class="pwd-actions">
+          <button class="btn" type="submit">更新密码</button>
+          <span id="pwdMsg" class="hint" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel tips-card">
+      <div class="panel-head"><h2>账号安全</h2></div>
+      <ul class="tips">
+        <li>密码需至少 8 位，且包含大写字母、小写字母和特殊符号。</li>
+        <li>管理员可在左侧「管理」页面重置其他用户的密码或管理账号。</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function fmtTime(v) {
+  if (!v) return "-";
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+async function api(path, options) {
+  const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, options || {}));
+  if (res.status === 401) { location.href = "/login"; throw new Error("未登录"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "请求失败");
+  return data;
+}
+
+function switchTab(tab, updateUrl) {
+  const next = tab === "security" ? "security" : "profile";
+  document.querySelectorAll(".account-tabs .seg-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === next));
+  document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("hidden", p.dataset.pane !== next));
+  if (updateUrl) {
+    try { history.replaceState(null, "", `/account?tab=${next}`); } catch (e) {}
+  }
+  if (next === "security") loadSessions();
+}
+document.querySelectorAll(".account-tabs .seg-btn").forEach(btn => {
+  btn.onclick = () => switchTab(btn.dataset.tab, true);
+});
+
+function fillProfile(user) {
+  $("username").textContent = user.username;
+  $("avatar").textContent = String(user.username || "U").slice(0, 1).toUpperCase();
+  const isAdmin = user.role === "admin";
+  $("roleBadge").textContent = isAdmin ? "管理员" : "普通用户";
+  $("roleBadge").className = "role" + (isAdmin ? " role-admin" : "");
+  $("roleText").textContent = isAdmin ? "可管理全部用户与故障数据" : "仅可管理自己的故障记录";
+  $("createdAt").textContent = user.created_at ? fmtTime(user.created_at) : "-";
+}
+
+async function loadMyFeedback() {
+  try {
+    const data = await api("/api/my/feedback/stats");
+    const s = data.summary || {};
+    $("fbHelpful").textContent = s.helpful || 0;
+    $("fbIncorrect").textContent = s.incorrect || 0;
+    $("fbUnclear").textContent = s.unclear || 0;
+    $("fbAccuracy").textContent = s.accuracy == null ? "—" : `${s.accuracy}%`;
+    $("fbNote").textContent = s.total
+      ? `共 ${s.total} 条反馈；准确率 = 有帮助 ÷（有帮助 + 判断有误），不含“不够明确”。`
+      : "还没有反馈。分析结论下方评价后会统计到这里。";
+  } catch (error) {}
+}
+
+async function loadSessions() {
+  const body = $("sessionRows");
+  const msgEl = $("sessionMsg");
+  if (!body || !msgEl) return;   // 会话面板已移除，直接跳过
+  try {
+    const data = await api("/api/auth/sessions");
+    const list = data.sessions || [];
+    msgEl.textContent = `当前共有 ${list.length} 个有效登录会话`;
+    body.innerHTML = "";
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="5" class="empty-cell">暂无会话记录</td></tr>';
+      return;
+    }
+    list.forEach(item => {
+      const tr = document.createElement("tr");
+      const uaTitle = item.user_agent ? ` title="${esc(item.user_agent)}"` : "";
+      tr.innerHTML = `
+        <td${uaTitle}><strong>${esc(item.device || "未知设备")}</strong></td>
+        <td class="mono">${esc(item.ip || "未知")}</td>
+        <td class="mono">${esc(fmtTime(item.created_at))}</td>
+        <td>${item.is_current ? '<span class="session-row-current">当前设备</span>' : '<span class="hist-pill">活跃中</span>'}</td>
+        <td></td>`;
+      const actionTd = tr.lastElementChild;
+      if (item.is_current) {
+        actionTd.innerHTML = '<span class="hint" style="margin:0">—</span>';
+      } else {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn ghost danger sm";
+        btn.style.width = "auto";
+        btn.textContent = "下线";
+        btn.onclick = async () => {
+          btn.disabled = true;
+          try {
+            await api(`/api/auth/sessions/${item.id}`, { method: "DELETE" });
+            msgEl.textContent = `已下线设备 ${item.device}（${item.ip}）`;
+            await loadSessions();
+          } catch (e) {
+            msgEl.textContent = e.message;
+            btn.disabled = false;
+          }
+        };
+        actionTd.appendChild(btn);
+      }
+      body.appendChild(tr);
+    });
+  } catch (error) {
+    msgEl.textContent = error.message;
+  }
+}
+
+const EYE_OPEN = '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.2A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a18.2 18.2 0 0 1-3.2 4.3"/><path d="M6.6 6.6C3.9 8.4 2 12 2 12s3.5 6 10 6c1.5 0 2.9-.3 4.1-.8"/></svg>';
+
+document.querySelectorAll("[data-toggle-pwd]").forEach(btn => {
+  btn.innerHTML = EYE_OPEN;
+  btn.onclick = () => {
+    const input = $(btn.dataset.togglePwd);
+    if (!input) return;
+    const showText = input.type === "password";
+    input.type = showText ? "text" : "password";
+    btn.innerHTML = showText ? EYE_OFF : EYE_OPEN;
+  };
+});
+
+function updatePwdRules() {
+  const pwd = $("newPwd").value;
+  const checks = {
+    len: pwd.length >= 8,
+    upper: /[A-Z]/.test(pwd),
+    lower: /[a-z]/.test(pwd),
+    special: /[^A-Za-z0-9\s]/.test(pwd),
+  };
+  document.querySelectorAll("#pwdRule [data-rule]").forEach(el => {
+    el.classList.toggle("ok", !!checks[el.dataset.rule]);
+  });
+}
+$("newPwd").addEventListener("input", updatePwdRules);
+if ($("btnRefreshSessions")) $("btnRefreshSessions").onclick = loadSessions;
+
+$("logout").onclick = () => {
+  if (window.__nhConfirmLogout) { window.__nhConfirmLogout(); return; }
+  try { sessionStorage.removeItem("nh_role"); sessionStorage.removeItem("nh_user"); } catch (e) {}
+  api("/api/auth/logout", { method: "POST" }).catch(() => {}).finally(() => { location.href = "/login"; });
+};
+
+$("pwdForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const oldPwd = $("oldPwd").value, newPwd = $("newPwd").value, confirmPwd = $("confirmPwd").value;
+  if (newPwd.length < 8 || !/[A-Z]/.test(newPwd) || !/[a-z]/.test(newPwd) || !/[^A-Za-z0-9\s]/.test(newPwd)) {
+    $("pwdMsg").textContent = "新密码需至少 8 位，且包含大写字母、小写字母和特殊符号";
+    return;
+  }
+  if (newPwd !== confirmPwd) { $("pwdMsg").textContent = "两次输入的新密码不一致"; return; }
+  try {
+    await api("/api/auth/password", { method: "POST", body: JSON.stringify({ old_password: oldPwd, new_password: newPwd }) });
+    $("pwdMsg").textContent = "密码已更新";
+    $("pwdForm").reset();
+    updatePwdRules();
+  } catch (error) { $("pwdMsg").textContent = error.message; }
+};
+
+(async () => {
+  const initTab = new URLSearchParams(location.search).get("tab");
+  if (initTab === "security") switchTab("security", false);
+  try {
+    const data = await api("/api/auth/me");
+    fillProfile(data.user);
+    await loadMyFeedback();
+    if (initTab === "security") await loadSessions();
+  } catch (error) { location.href = "/login"; }
+})();
+</script>
+<script src="/shell.js?v=24"></script>
+<script src="/auth.js?v=13"></script>
+</body>
+</html>

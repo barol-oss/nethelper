@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 拓扑管理</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>NetHelper</h1>
+    <p>基于仿真环境的 SDN 故障诊断与验证系统</p>
+  </div>
+  <nav class="nav">
+    <a class="active" href="/topology">拓扑管理</a>
+    <a href="/">故障分析</a>
+    <a href="/logs">原始日志</a>
+  </nav>
+  <div class="badges">
+    <span id="backendStatus" class="badge badge-muted">后端检查中</span>
+  </div>
+</header>
+
+<section class="panel topology">
+  <div class="panel-head">
+    <div>
+      <h2>拓扑图</h2>
+      <p class="hint" style="margin:2px 0 0">拖动节点、滚轮缩放；每次增删改会重建 Mininet 网络。</p>
+    </div>
+    <div class="topo-actions">
+      <button id="btnRefresh" class="btn ghost sm">刷新</button>
+      <button id="btnAutoLayout" class="btn ghost sm">自动整理</button>
+      <button id="btnResetView" class="btn ghost sm">重置视图</button>
+      <button id="btnReset" class="btn ghost sm">恢复默认</button>
+    </div>
+  </div>
+  <div class="topo-grid">
+    <div class="topo-main">
+      <div class="view-card">
+        <div class="view-head">
+          <div>
+            <span class="view-title">实时拓扑</span>
+            <span class="view-sub">可拖动 · 滚轮缩放</span>
+          </div>
+        </div>
+        <div class="graph"><svg id="graph"></svg></div>
+      </div>
+    </div>
+    <aside class="topo-side">
+      <div class="seg" role="tablist" aria-label="拓扑操作">
+        <button type="button" class="seg-btn active" data-tab="add">添加设备</button>
+        <button type="button" class="seg-btn" data-tab="devices">现有设备</button>
+        <button type="button" class="seg-btn" data-tab="ping">主机连通性</button>
+      </div>
+
+      <div class="tab-pane" data-pane="add">
+        <h3>交换机</h3>
+        <div class="field"><label for="swName">名称</label><input id="swName" placeholder="s4"></div>
+        <button id="btnAddSwitch" class="btn">添加交换机</button>
+
+        <h3>主机</h3>
+        <div class="field"><label for="hostName">名称</label><input id="hostName" placeholder="h4"></div>
+        <div class="field"><label for="hostIp">IP</label><input id="hostIp" placeholder="10.0.0.4/8"></div>
+        <div class="field"><label for="hostSwitch">接入交换机</label><select id="hostSwitch"></select></div>
+        <button id="btnAddHost" class="btn">添加主机</button>
+
+        <h3>链路</h3>
+        <div class="row2">
+          <div class="field"><label for="linkSrc">源</label><select id="linkSrc"></select></div>
+          <div class="field"><label for="linkDst">目标</label><select id="linkDst"></select></div>
+        </div>
+        <button id="btnAddLink" class="btn">添加链路</button>
+      </div>
+
+      <div class="tab-pane hidden" data-pane="devices">
+        <div id="devices" class="devices"></div>
+        <div class="pager">
+          <button id="devPrev" class="btn ghost sm" type="button">上一页</button>
+          <span id="devPageInfo" class="pager-info">1 / 1</span>
+          <button id="devNext" class="btn ghost sm" type="button">下一页</button>
+        </div>
+      </div>
+
+      <div class="tab-pane hidden" data-pane="ping">
+        <div id="pingPairs" class="pair-list"><div class="pair-empty">尚未检测</div></div>
+        <div class="pager">
+          <button id="pingPrev" class="btn ghost sm" type="button">上一页</button>
+          <span id="pingPageInfo" class="pager-info">1 / 1</span>
+          <button id="pingNext" class="btn ghost sm" type="button">下一页</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</section>
+<footer>NetHelper · 拓扑修改会短暂重建 Mininet 网络。</footer>
+
+<script>
+const SVG = "http://www.w3.org/2000/svg";
+const DEFAULT_SPEC = {
+  switches: [{name:"s1"},{name:"s2"},{name:"s3"}],
+  hosts: [{name:"h1",ip:"10.0.0.1/8"},{name:"h2",ip:"10.0.0.2/8"},{name:"h3",ip:"10.0.0.3/8"}],
+  links: [{src:"h1",dst:"s1"},{src:"h2",dst:"s2"},{src:"h3",dst:"s3"},{src:"s1",dst:"s2"},{src:"s2",dst:"s3"}]
+};
+const POS_KEY = "nethelper_topo_positions_v3";
+const VIEW_KEY = "nethelper_topo_view_v1";
+const state = { topo: null, lastSignature: "", positions: {}, view: { x: 0, y: 0, scale: 1 }, canvas: { w: 900, h: 560 } };
+let ryuRefreshTimer = null;
+const $ = id => document.getElementById(id);
+
+async function api(path, options={}) {
+  const mutation=options.method==="POST";
+  if(mutation&&state.editing) throw new Error("拓扑正在更新，请等待完成");
+  if(mutation){state.editing=true;document.querySelectorAll("button").forEach(b=>b.disabled=true);showBusy(options.busyText||"正在提交修改…");}
+  try {
+  const opts = {...options, headers:{...(options.headers||{})}};
+  const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),mutation?100000:30000);
+  opts.signal=controller.signal;
+  try {
+  if (opts.body) opts.headers["Content-Type"] = "application/json";
+  const res = await fetch(path, opts);
+  if (res.status === 401) { location.href = "/login"; throw new Error("请先登录"); }
+  const data = await res.json().catch(()=>({}));
+  if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+  return data;
+  } catch(error){if(controller.signal.aborted)throw new Error(mutation?"请求超时，操作结果待核查，请刷新拓扑后确认。":"读取超时，请稍后重试。");throw error;}
+  finally{clearTimeout(timer);}
+  } finally {if(mutation){state.editing=false;document.querySelectorAll("button").forEach(b=>b.disabled=false);hideBusy();}}
+}
+function badge(el, text, type) { el.textContent = text; el.className = `badge badge-${type}`; }
+function showBusy(text) { const el = $("busy"); if (!el) return; $("busyText").textContent = text || "正在处理…"; el.classList.add("show"); }
+function hideBusy() { const el = $("busy"); if (el) el.classList.remove("show"); }
+let noteTimer = null;
+function showModal(text) {
+  const mask = document.createElement("div");
+  mask.className = "modal-mask";
+  mask.innerHTML = '<div class="modal-card" role="alertdialog" aria-modal="true"><p></p><div class="modal-actions"><button type="button" class="btn sm" data-close>确定</button></div></div>';
+  mask.querySelector("p").textContent = text;
+  const close = () => {
+    document.removeEventListener("keydown", onKey);
+    mask.remove();
+  };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  mask.onclick = e => { if (e.target === mask) close(); };
+  mask.querySelector("[data-close]").onclick = close;
+  document.body.appendChild(mask);
+  mask.querySelector("[data-close]").focus();
+}
+function msg(text, type="info") {
+  if (type === "error" || type === "warn") { showModal(String(text || "操作失败")); return; }
+  let el = $("msg");
+  if (!el) { el = document.createElement("div"); el.id = "msg"; el.className = "topo-note"; document.querySelector(".topology").prepend(el); }
+  el.textContent = text;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { el.textContent = ""; }, 4000);
+}
+function deviceNames() {
+  const t = state.topo || {};
+  return new Set([
+    ...(t.switches || []).map(s => s.name),
+    ...(t.hosts || []).map(h => h.name),
+  ]);
+}
+function esc(v) { return String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function svg(tag) { return document.createElementNS(SVG, tag); }
+
+function loadPositions() {
+  try {
+    state.positions = JSON.parse(localStorage.getItem(POS_KEY) || "{}") || {};
+  } catch (error) {
+    state.positions = {};
+  }
+  // 每次打开页面都回到完整视图，避免上次平移后出现大片空白
+  state.view = { x: 0, y: 0, scale: 1 };
+}
+function savePositions() {
+  try {
+    localStorage.setItem(POS_KEY, JSON.stringify(state.positions));
+  } catch (error) {}
+}
+function clampView() {
+  // 允许大幅平移：画布 1.5 倍范围，基本可以拖到任意位置；
+  // 拖丢了点“重置视图”即可回中。
+  const limitX = state.canvas.w * state.view.scale * 1.5;
+  const limitY = state.canvas.h * state.view.scale * 1.5;
+  state.view.x = Math.max(-limitX, Math.min(limitX, state.view.x));
+  state.view.y = Math.max(-limitY, Math.min(limitY, state.view.y));
+}
+function resetView() {
+  state.view = { x: 0, y: 0, scale: 1 };
+  savePositions();
+  drawGraph();
+  msg("视图已重置", "ok");
+}
+function autoLayout() {
+  state.positions = {};
+  state.view = { x: 0, y: 0, scale: 1 };
+  localStorage.removeItem(POS_KEY);
+  localStorage.removeItem(VIEW_KEY);
+  drawGraph();
+  msg("已自动整理布局", "ok");
+}
+
+async function health() {
+  try { await api("/api/health"); badge($("backendStatus"),"后端正常","ok"); }
+  catch(e){ badge($("backendStatus"),"后端异常","error"); msg(e.message,"error"); }
+}
+async function loadTopology() {
+  if(state.loading||state.editing) return;
+  state.loading=true;
+  try {
+    const data=await api("/api/topology");
+    if(data.busy)return;
+    const topology=data.topology||{};
+    const signature=JSON.stringify(topology);
+    // 数据没变就不重画，避免每 3 秒清空一次画布产生闪烁
+    if(signature===state.lastSignature)return;
+    state.lastSignature=signature;
+    state.topo=topology;
+    drawGraph(); renderDevices(); fillSwitchSelect();
+  } catch(e){ msg(e.message,"error"); }
+  finally {state.loading=false;}
+}
+function drawGraph() {
+  const el=$("graph"), t=state.topo||{}, switches=t.switches||[], hosts=t.hosts||[], links=t.links||[];
+  // 重建或接口抖动时可能短暂返回空拓扑，此时保留上一次的画面，不要清成白板
+  if(!switches.length && !hosts.length && el.childElementCount) return;
+  el.innerHTML="";
+
+  const switchNames = new Set(switches.map(sw=>sw.name));
+  const adjacency = {};
+  switchNames.forEach(name => adjacency[name] = []);
+  links.forEach(l => {
+    if (switchNames.has(l.src) && switchNames.has(l.dst)) {
+      adjacency[l.src].push(l.dst);
+      adjacency[l.dst].push(l.src);
+    }
+  });
+
+  const level = {};
+  if (switches.length) {
+    const root = switches[0].name;
+    level[root] = 0;
+    const queue = [root];
+    while (queue.length) {
+      const cur = queue.shift();
+      for (const nb of adjacency[cur]) {
+        if (level[nb] === undefined) {
+          level[nb] = level[cur] + 1;
+          queue.push(nb);
+        }
+      }
+    }
+  }
+  let nextLevel = 0;
+  switches.forEach(sw => {
+    if (level[sw.name] !== undefined) nextLevel = Math.max(nextLevel, level[sw.name] + 1);
+  });
+  switches.forEach(sw => {
+    if (level[sw.name] === undefined) level[sw.name] = nextLevel;
+  });
+
+  const byLevel = {};
+  switches.forEach(sw => {
+    const l = level[sw.name];
+    (byLevel[l] = byLevel[l] || []).push(sw.name);
+  });
+  const levels = Object.keys(byLevel).map(Number).sort((a, b) => a - b);
+
+  const groups = {};
+  hosts.forEach(h => {
+    let sw = null;
+    for (const l of links) {
+      if (l.src === h.name && switchNames.has(l.dst)) { sw = l.dst; break; }
+      if (l.dst === h.name && switchNames.has(l.src)) { sw = l.src; break; }
+    }
+    (groups[sw] = groups[sw] || []).push(h.name);
+  });
+
+  const colGap = 240;
+  const rowGap = 220;
+  const hostStep = 85;
+  const maxSwitchesPerLevel = Math.max(1, ...levels.map(l => byLevel[l].length));
+  const maxHosts = Math.max(1, ...switches.map(sw => (groups[sw.name] || []).length));
+  const rightmostX = 130 + Math.max(0, levels.length - 1) * colGap;
+  const contentW = Math.max(
+    900,
+    levels.length * colGap + 260,
+    rightmostX + (maxHosts * hostStep) / 2 + 180
+  );
+  const H = Math.max(560, maxSwitchesPerLevel * rowGap + 260);
+  // 画布宽高比跟随容器，避免右侧出现一大块"拖不进去"的留白
+  const boxRect = el.getBoundingClientRect();
+  const aspect = boxRect.height > 0 ? boxRect.width / boxRect.height : 16 / 9;
+  const W = Math.max(contentW, H * aspect);
+  state.canvas = { w: W, h: H };
+  el.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+  const defs = svg("defs");
+  const filter = svg("filter");
+  filter.setAttribute("id", "nodeShadow");
+  const drop = svg("feDropShadow");
+  drop.setAttribute("dx", "0");
+  drop.setAttribute("dy", "3");
+  drop.setAttribute("stdDeviation", "4");
+  drop.setAttribute("flood-color", "#1f4e79");
+  drop.setAttribute("flood-opacity", "0.18");
+  filter.appendChild(drop);
+  defs.appendChild(filter);
+  el.appendChild(defs);
+
+  const viewport = svg("g");
+  viewport.setAttribute("transform", `translate(${state.view.x} ${state.view.y}) scale(${state.view.scale})`);
+  el.appendChild(viewport);
+
+  const swPos = {};
+  levels.forEach((lvl, li) => {
+    const names = byLevel[lvl];
+    const total = (names.length - 1) * rowGap;
+    const x = 130 + li * colGap;
+    names.forEach((name, i) => {
+      swPos[name] = { x, y: H / 2 - total / 2 + i * rowGap };
+    });
+  });
+
+  const hostPos = {};
+  hosts.forEach(h => {
+    let sw = null;
+    for (const l of links) {
+      if (l.src === h.name && switchNames.has(l.dst)) { sw = l.dst; break; }
+      if (l.dst === h.name && switchNames.has(l.src)) { sw = l.src; break; }
+    }
+    const base = swPos[sw] || { x: 130, y: H / 2 };
+    const arr = groups[sw] || [h.name];
+    const idx = arr.indexOf(h.name);
+    hostPos[h.name] = {
+      x: base.x + (idx - (arr.length - 1) / 2) * hostStep,
+      y: base.y + 95,
+    };
+  });
+
+  // 本地缓存的坐标可能来自旧拓扑，越界或损坏的坐标会让整张图跑到可视区外
+  const usablePosition = p => p && Number.isFinite(p.x) && Number.isFinite(p.y)
+    && p.x > -80 && p.y > -80 && p.x < W + 80 && p.y < H + 80;
+
+  switches.forEach(sw => {
+    if (usablePosition(state.positions[sw.name])) swPos[sw.name] = state.positions[sw.name];
+    else state.positions[sw.name] = swPos[sw.name];
+  });
+  hosts.forEach(h => {
+    if (usablePosition(state.positions[h.name])) hostPos[h.name] = state.positions[h.name];
+    else state.positions[h.name] = hostPos[h.name];
+  });
+
+  links.forEach(l => {
+    const a = swPos[l.src] || hostPos[l.src];
+    const b = swPos[l.dst] || hostPos[l.dst];
+    if (!a || !b) return;
+    const line = svg("line");
+    line.setAttribute("x1", a.x);
+    line.setAttribute("y1", a.y);
+    line.setAttribute("x2", b.x);
+    line.setAttribute("y2", b.y);
+    line.setAttribute("stroke", l.status === "down" ? "#e11d48" : l.status === "up" ? "#14b8a6" : "#94a3b8");
+    line.setAttribute("stroke-width", l.status === "down" ? "3" : "2.5");
+    line.setAttribute("stroke-linecap", "round");
+    if (l.status !== "up") line.setAttribute("stroke-dasharray", "8 6");
+    viewport.appendChild(line);
+  });
+
+  switches.forEach(sw => node(viewport, swPos[sw.name].x, swPos[sw.name].y, sw.name, "switch", sw.connected===false?"控制器已断开":sw.connected===true?"控制器已连接":"连接状态未知", sw.name));
+  hosts.forEach(h => node(viewport, hostPos[h.name].x, hostPos[h.name].y, h.name, "host", `${h.ip||""} · ${{up:"接口正常",down:"接口断开",unknown:"状态未知"}[h.status]||"状态未知"}`, h.name));
+
+  const legend = svg("g");
+  legend.setAttribute("transform", "translate(24,24)");
+  const items = [["交换机", "#0f5c56", "switch"], ["主机", "#3d7a74", "host"], ["链路 up", "#14b8a6", "line"], ["链路 down", "#e11d48", "down"]];
+  items.forEach((it, i) => {
+    const ly = i * 24;
+    if (it[2] === "line" || it[2] === "down") {
+      const line = svg("line");
+      line.setAttribute("x1", 0);
+      line.setAttribute("y1", ly + 2);
+      line.setAttribute("x2", 22);
+      line.setAttribute("y2", ly + 2);
+      line.setAttribute("stroke", it[1]);
+      line.setAttribute("stroke-width", "3");
+      if (it[2] === "down") line.setAttribute("stroke-dasharray", "6 4");
+      legend.appendChild(line);
+    } else {
+      const c = svg("circle");
+      c.setAttribute("cx", 10);
+      c.setAttribute("cy", ly);
+      c.setAttribute("r", 7);
+      c.setAttribute("fill", it[1]);
+      legend.appendChild(c);
+    }
+    const t = svg("text");
+    t.setAttribute("x", 32);
+    t.setAttribute("y", ly + 5);
+    t.setAttribute("font-size", "12");
+    t.setAttribute("class", "svg-sub");
+    t.textContent = it[0];
+    legend.appendChild(t);
+  });
+  el.appendChild(legend);
+}
+
+function node(el,x,y,label,kind,subLabel,name) {
+  const g=svg("g"), r=kind==="switch"?22:18;
+  g.style.cursor="grab";
+  g.setAttribute("data-node", name);
+  g.addEventListener("pointerdown", (event) => startDrag(event, name));
+
+  const c=svg("circle");
+  c.setAttribute("cx",x); c.setAttribute("cy",y); c.setAttribute("r",r);
+  c.setAttribute("class",kind==="switch"?"svg-node svg-sw":"svg-node svg-host");
+  c.setAttribute("stroke-width","2.5");
+  c.setAttribute("filter","url(#nodeShadow)");
+  g.appendChild(c);
+
+  const t=svg("text");
+  t.setAttribute("x",x); t.setAttribute("y",y-r-8);
+  t.setAttribute("text-anchor","middle");
+  t.setAttribute("font-size","13"); t.setAttribute("font-weight","700");
+  t.setAttribute("class","svg-label"); t.textContent=label;
+  g.appendChild(t);
+
+  if(subLabel){
+    const s=svg("text");
+    s.setAttribute("x",x); s.setAttribute("y",y+r+17);
+    s.setAttribute("text-anchor","middle");
+    s.setAttribute("font-size","10"); s.setAttribute("class","svg-sub");
+    s.textContent=subLabel; g.appendChild(s);
+  }
+  el.appendChild(g);
+}
+
+function toSvgPoint(event, el) {
+  const point = el.createSVGPoint();
+  point.x = event.clientX;
+  point.y = event.clientY;
+  return point.matrixTransform(el.getScreenCTM().inverse());
+}
+
+function toWorldPoint(event, el) {
+  const point = toSvgPoint(event, el);
+  return {
+    x: (point.x - state.view.x) / state.view.scale,
+    y: (point.y - state.view.y) / state.view.scale,
+  };
+}
+
+function startDrag(event, name) {
+  event.preventDefault();
+  event.stopPropagation();
+  const el = $("graph");
+  const start = toWorldPoint(event, el);
+  const base = state.positions[name];
+  if (!base) return;
+
+  let moved = false;
+
+  function move(e) {
+    const current = toWorldPoint(e, el);
+    state.positions[name] = {
+      x: Math.max(60, Math.min(state.canvas.w - 60, base.x + current.x - start.x)),
+      y: Math.max(60, Math.min(state.canvas.h - 60, base.y + current.y - start.y)),
+    };
+    moved = true;
+    drawGraph();
+  }
+
+  function up() {
+    if (moved) savePositions();
+    document.removeEventListener("pointermove", move);
+    document.removeEventListener("pointerup", up);
+  }
+
+  document.addEventListener("pointermove", move);
+  document.addEventListener("pointerup", up);
+}
+
+function initCanvasPanZoom() {
+  const el = $("graph");
+  let panning = false;
+  let start = null;
+  let startView = null;
+
+  el.addEventListener("pointerdown", (event) => {
+    if (event.target.closest("g[data-node]")) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const point = toSvgPoint(event, el);
+    panning = true;
+    start = point;
+    startView = { ...state.view };
+    el.style.cursor = "grabbing";
+    event.preventDefault();
+  });
+
+  el.addEventListener("pointermove", (event) => {
+    if (!panning) return;
+    const point = toSvgPoint(event, el);
+    state.view.x = startView.x + (point.x - start.x);
+    state.view.y = startView.y + (point.y - start.y);
+    clampView();
+    drawGraph();
+  });
+
+  function stopPan() {
+    if (!panning) return;
+    panning = false;
+    el.style.cursor = "grab";
+    savePositions();
+  }
+
+  el.addEventListener("pointerup", stopPan);
+  el.addEventListener("pointerleave", stopPan);
+  el.addEventListener("pointercancel", stopPan);
+
+  el.addEventListener("wheel", (event) => {
+    event.preventDefault();
+    const point = toSvgPoint(event, el);
+    const oldScale = state.view.scale;
+    const factor = event.deltaY < 0 ? 1.1 : 0.9;
+    const nextScale = Math.max(0.5, Math.min(2.5, oldScale * factor));
+    const worldX = (point.x - state.view.x) / oldScale;
+    const worldY = (point.y - state.view.y) / oldScale;
+    state.view.scale = nextScale;
+    state.view.x = point.x - worldX * nextScale;
+    state.view.y = point.y - worldY * nextScale;
+    clampView();
+    drawGraph();
+    savePositions();
+  }, { passive: false });
+}
+
+function fillSwitchSelect() {
+  const sel=$("hostSwitch"), switches=(state.topo||{}).switches||[], hosts=(state.topo||{}).hosts||[], cur=sel.value;
+  sel.innerHTML="";
+  switches.forEach(sw=>{ const o=document.createElement("option"); o.value=sw.name; o.textContent=sw.name; sel.appendChild(o); });
+  if(cur) sel.value=cur;
+
+  const nodes=[...switches.map(s=>s.name), ...hosts.map(h=>h.name)];
+  const srcSel=$("linkSrc"), dstSel=$("linkDst");
+  if(srcSel && dstSel){
+    const prevSrc=srcSel.value, prevDst=dstSel.value;
+    srcSel.innerHTML=""; dstSel.innerHTML="";
+    nodes.forEach(name=>{
+      const o1=document.createElement("option"); o1.value=name; o1.textContent=name; srcSel.appendChild(o1);
+      const o2=document.createElement("option"); o2.value=name; o2.textContent=name; dstSel.appendChild(o2);
+    });
+    if(prevSrc && nodes.includes(prevSrc)) srcSel.value=prevSrc;
+    if(prevDst && nodes.includes(prevDst)) dstSel.value=prevDst;
+    else if(nodes.length>1) dstSel.value=nodes[1];
+  }
+}
+function renderPingPairs(ping) {
+  const box = $("pingPairs"); if (!box) return;
+  if (ping) state.lastPing = ping;
+  const results = (state.lastPing && state.lastPing.results) || [];
+  const page = paginate(results, state.pingPage || 0);
+  state.pingPage = page.current;
+  box.innerHTML = "";
+  if (!results.length) { box.innerHTML = '<div class="pair-empty">尚未检测</div>'; }
+  page.slice.forEach(r => {
+    const row = document.createElement("div");
+    row.className = "pair " + (r.ok ? "pair-ok" : "pair-fail");
+    const name = document.createElement("span"); name.textContent = `${r.src} → ${r.dst}`;
+    const label = document.createElement("strong"); label.textContent = r.ok ? "可达" : "不可达";
+    row.append(name, label);
+    box.appendChild(row);
+  });
+  $("pingPageInfo").textContent = `${page.current + 1} / ${page.total}`;
+  $("pingPrev").disabled = page.current <= 0;
+  $("pingNext").disabled = page.current >= page.total - 1;
+}
+
+let topoTimer = null;
+function toastMsg(text, type="info") {
+  let el = $("toast");
+  if (!el) {
+    el = document.createElement("div"); el.id = "toast"; el.className = "toast";
+    el.onclick = () => el.classList.remove("show");
+    document.body.appendChild(el);
+  }
+  clearTimeout(topoTimer);
+  el.textContent = text;
+  el.className = `toast show ${type}`;
+  void el.offsetWidth;
+  el.classList.add("flash");
+  el.addEventListener("animationend", () => el.classList.remove("flash"), { once: true });
+  if (type !== "error") topoTimer = setTimeout(() => el.classList.remove("show"), 4000);
+}
+
+async function loadPingPairs() {
+  const btn = $("btnPingCheck");
+  if (btn) btn.disabled = true;
+  toastMsg("正在检测主机连通性…", "info");
+  try {
+    const data = await api("/api/pingall",{timeoutMs:40000});
+    renderPingPairs(data);
+    const total = data.total ?? 0, received = data.received ?? 0;
+    toastMsg(total ? `连通性检测完成：${received}/${total} 条通路可达` : "连通性检测完成", total && received < total ? "warn" : "ok");
+  } catch (error) {
+    renderPingPairs(null);
+    toastMsg(error.message || "连通性检测失败", "error");
+  } finally { if (btn) btn.disabled = false; }
+}
+
+function fillPingSelects(hosts) {
+  ["pingSrc", "pingDst"].forEach(id => {
+    const sel = $(id); if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = "";
+    hosts.forEach(h => { const o = document.createElement("option"); o.value = h.name; o.textContent = h.name; sel.appendChild(o); });
+    if (cur) sel.value = cur;
+  });
+  if ($("pingSrc") && $("pingDst") && $("pingSrc").value === $("pingDst").value && $("pingDst").options.length > 1) {
+    $("pingDst").selectedIndex = 1;
+  }
+}
+
+const PAGE_SIZE = 8;
+function paginate(items, page) {
+  const total = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const current = Math.min(Math.max(0, page), total - 1);
+  return { slice: items.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE), current, total };
+}
+
+function renderDevices() {
+  const box=$("devices"), t=state.topo||{}, switches=t.switches||[], hosts=t.hosts||[];
+  fillPingSelects(hosts);
+  const items = [];
+  switches.forEach(sw => items.push({ kind: "switch", name: sw.name }));
+  hosts.forEach(h => items.push({ kind: "host", name: h.name, ip: h.ip }));
+  const page = paginate(items, state.devicePage || 0);
+  state.devicePage = page.current;
+  box.innerHTML = "";
+  if (!items.length) { box.innerHTML = '<div class="pair-empty">暂无设备</div>'; }
+  page.slice.forEach(item => {
+    const row=document.createElement("div"); row.className="device";
+    const n=document.createElement("span");
+    const ops=document.createElement("span"); ops.className="ops";
+    if (item.kind === "switch") {
+      n.innerHTML=`<span class="tag">交换机</span>${esc(item.name)}`;
+      const d=document.createElement("button"); d.className="btn ghost"; d.textContent="删除"; d.onclick=()=>confirmRemove("交换机", item.name, ()=>removeSwitch(item.name));
+      ops.appendChild(d);
+    } else {
+      n.innerHTML=`<span class="tag">主机</span>${esc(item.name)} · ${esc(item.ip||"-")}`;
+      const e=document.createElement("button"); e.className="btn ghost"; e.textContent="改IP"; e.onclick=()=>editHost(item.name, item.ip);
+      const d=document.createElement("button"); d.className="btn ghost"; d.textContent="删除"; d.onclick=()=>confirmRemove("主机", item.name, ()=>removeHost(item.name));
+      ops.append(e,d);
+    }
+    row.append(n,ops); box.appendChild(row);
+  });
+  $("devPageInfo").textContent = `${page.current + 1} / ${page.total}`;
+  $("devPrev").disabled = page.current <= 0;
+  $("devNext").disabled = page.current >= page.total - 1;
+}
+async function addHost() {
+  const name=$("hostName").value.trim(), ip=$("hostIp").value.trim(), sw=$("hostSwitch").value;
+  if(!name||!sw){ msg("请填写主机名称并选择交换机","warn"); return; }
+  if(deviceNames().has(name)){ msg(`名称已存在：${name}，交换机和主机不能重名`,"error"); return; }
+  try { await api("/api/hosts",{method:"POST",body:JSON.stringify({name,ip,switch:sw}),busyText:"正在添加主机…"}); msg(`已添加主机 ${name}`,"ok"); await afterTopologyChange(); }
+  catch(e){ msg(e.message,"error"); }
+}
+async function addSwitch() {
+  const name=$("swName").value.trim();
+  if(!name){ msg("请填写交换机名称","warn"); return; }
+  if(deviceNames().has(name)){ msg(`名称已存在：${name}，交换机和主机不能重名`,"error"); return; }
+  try { await api("/api/switches",{method:"POST",body:JSON.stringify({name}),busyText:"正在添加交换机…"}); msg(`已添加交换机 ${name}`,"ok"); await afterTopologyChange(); }
+  catch(e){ msg(e.message,"error"); }
+}
+async function addLink() {
+  const src=$("linkSrc").value.trim(), dst=$("linkDst").value.trim();
+  if(!src||!dst){ msg("请选择源节点和目标节点","warn"); return; }
+  if(src===dst){ msg("源节点和目标节点不能相同","warn"); return; }
+  try { await api("/api/links",{method:"POST",body:JSON.stringify({src,dst}),busyText:"正在添加链路…"}); msg(`已添加链路 ${src}-${dst}`,"ok"); await afterTopologyChange(); }
+  catch(e){ msg(e.message,"error"); }
+}
+async function removeHost(name) {
+  try { await api("/api/hosts/remove",{method:"POST",body:JSON.stringify({name})}); msg(`已删除主机 ${name}`,"ok"); await afterTopologyChange(); }
+  catch(e){ msg(e.message,"error"); }
+}
+async function removeSwitch(name) {
+  try { await api("/api/switches/remove",{method:"POST",body:JSON.stringify({name})}); msg(`已删除交换机 ${name}`,"ok"); await afterTopologyChange(); }
+  catch(e){ msg(e.message,"error"); }
+}
+function confirmRemove(kind, name, action) {
+  openDialog({
+    title: `确定删除${kind} ${name}？`,
+    note: "删除后会重建 Mininet 网络，相关链路和配置会一并移除。",
+    confirmText: "删除",
+    danger: true,
+    onSubmit: action
+  });
+}
+function openDialog(opts) {
+  const mask = document.createElement("div");
+  mask.className = "modal-mask";
+  const card = document.createElement("div");
+  card.className = "modal-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-modal", "true");
+  const title = document.createElement("p");
+  title.textContent = opts.title;
+  card.appendChild(title);
+  if (opts.note) { const note = document.createElement("small"); note.textContent = opts.note; card.appendChild(note); }
+  let field = null;
+  if (opts.input) {
+    field = document.createElement("input");
+    field.type = "text";
+    field.className = "modal-input";
+    field.value = opts.value || "";
+    card.appendChild(field);
+  }
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button"; cancel.className = "btn ghost"; cancel.textContent = "取消";
+  cancel.onclick = () => mask.remove();
+  const ok = document.createElement("button");
+  ok.type = "button"; ok.className = "btn" + (opts.danger ? " danger" : ""); ok.textContent = opts.confirmText || "确定";
+  ok.onclick = () => {
+    const value = field ? field.value.trim() : null;
+    if (field && !value) { field.focus(); return; }
+    mask.remove();
+    if (opts.onSubmit) opts.onSubmit(value);
+  };
+  actions.append(cancel, ok);
+  card.appendChild(actions);
+  mask.appendChild(card);
+  mask.onclick = event => { if (event.target === mask) mask.remove(); };
+  document.body.appendChild(mask);
+  if (field) { field.focus(); field.select(); field.addEventListener("keydown", e => { if (e.key === "Enter") ok.click(); }); }
+}
+async function editHost(name, currentIp) {
+  openDialog({
+    title: `修改 ${name} 的 IP`,
+    note: "格式示例：10.0.0.4/8",
+    input: true,
+    value: currentIp || "",
+    confirmText: "保存",
+    onSubmit: async ip => {
+      try { await api("/api/hosts/update", { method: "POST", body: JSON.stringify({ name, ip }) }); msg(`已更新 ${name} 的 IP`, "ok"); await afterTopologyChange(); }
+      catch (e) { msg(e.message, "error"); }
+    }
+  });
+}
+function resetTopology() {
+  openDialog({
+    title: "恢复默认拓扑？",
+    note: "将重建 Mininet 网络为 s1-s3 与 h1-h3，当前拓扑改动会丢失。",
+    confirmText: "恢复",
+    danger: true,
+    onSubmit: () => doResetTopology()
+  });
+}
+
+async function doResetTopology() {
+  try {
+    await api("/api/topology/rebuild",{method:"POST",body:JSON.stringify(DEFAULT_SPEC)});
+    state.positions = {};
+    state.view = { x: 0, y: 0, scale: 1 };
+    localStorage.removeItem(POS_KEY);
+    localStorage.removeItem(VIEW_KEY);
+    msg("已恢复默认拓扑","ok");
+    await afterTopologyChange();
+  } catch(e){ msg(e.message,"error"); }
+}
+$("btnRefresh").onclick=loadTopology;
+$("btnAddHost").onclick=addHost;
+$("btnAddSwitch").onclick=addSwitch;
+function setTab(name) {
+  document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("hidden", p.dataset.pane !== name));
+}
+document.querySelectorAll(".seg-btn").forEach(btn => { btn.onclick = () => setTab(btn.dataset.tab); });
+
+async function pingPair() {
+  const src = $("pingSrc").value, dst = $("pingDst").value;
+  if (!src || !dst || src === dst) { toastMsg("请选择两台不同的主机", "warn"); return; }
+  const btn = $("btnPingPair"); if (btn) btn.disabled = true;
+  toastMsg(`正在 ping ${src} → ${dst} …`, "info");
+  try {
+    const data = await api("/api/ping", { method: "POST", body: JSON.stringify({ src, dst }), timeoutMs: 30000 });
+    const r = (data && data.result) || {};
+    toastMsg(`${src} → ${dst}：${r.ok ? "可达" : "不可达"}`, r.ok ? "ok" : "warn");
+    if (r.error) toastMsg(`${src} → ${dst} 探测失败：${r.error}`, "error");
+  } catch (error) {
+    toastMsg(error.message || "检测失败", "error");
+  } finally { if (btn) btn.disabled = false; }
+}
+
+async function pingHost(name) {
+  toastMsg(`正在检测 ${name} 的连通性…`, "info");
+  try {
+    const data = await api("/api/pingall", { timeoutMs: 40000 });
+    renderPingPairs(data);
+    setTab("ping");
+    const rows = (data.results || []).filter(r => r.src === name || r.dst === name);
+    const ok = rows.filter(r => r.ok).length;
+    toastMsg(`${name}：${rows.length} 条相关通路，${ok} 条可达`, rows.length && ok === rows.length ? "ok" : "warn");
+  } catch (error) {
+    toastMsg(error.message || "连通性检测失败", "error");
+  }
+}
+
+$("btnAddLink").onclick=addLink;
+if($("btnPingCheck")) $("btnPingCheck").onclick=loadPingPairs;
+$("devPrev").onclick=()=>{ state.devicePage=Math.max(0,(state.devicePage||0)-1); renderDevices(); };
+$("devNext").onclick=()=>{ state.devicePage=(state.devicePage||0)+1; renderDevices(); };
+$("pingPrev").onclick=()=>{ state.pingPage=Math.max(0,(state.pingPage||0)-1); renderPingPairs(); };
+$("pingNext").onclick=()=>{ state.pingPage=(state.pingPage||0)+1; renderPingPairs(); };
+$("btnReset").onclick=resetTopology;
+$("btnAutoLayout").onclick=autoLayout;
+$("btnResetView").onclick=resetView;
+
+function scheduleRyuRefresh(delay = 2500) {
+  if (ryuRefreshTimer) clearTimeout(ryuRefreshTimer);
+  ryuRefreshTimer = setTimeout(() => {
+    ryuRefreshTimer = null;
+    loadRyuTopology();
+  }, delay);
+}
+
+async function loadRyuTopology() {
+  const box = $("ryuGraph");
+  if (!box) return;
+  const note = $("ryuMsg");
+  try {
+    const data = await api("/api/ryu/topology");
+    const switches = data.switches || [];
+    const links = data.links || [];
+    drawRyuTopology(box, switches, links);
+    if (note) note.textContent = `Ryu 视角：${switches.length} 台交换机，${links.length} 条链路`;
+  } catch (error) {
+    if (note) note.textContent = error.message;
+  }
+}
+
+function drawRyuTopology(box, switches, links) {
+  box.innerHTML = "";
+  const W = Math.max(520, box.clientWidth || 520);
+  const H = Math.max(320, box.clientHeight || 320);
+  const ns = "http://www.w3.org/2000/svg";
+  const root = document.createElementNS(ns, "svg");
+  root.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  root.setAttribute("width", "100%");
+  root.setAttribute("height", "100%");
+
+  const ids = switches.map(sw => String(sw.dpid)).sort();
+  const pos = {};
+  // Ryu 返回的 dpid 是 16 位十六进制（0000000000000001），直接显示很难看，
+  // 端口名形如 s1-eth1，可以从中反推交换机名
+  const labels = {};
+  switches.forEach(sw => {
+    const id = String(sw.dpid);
+    const port = (sw.ports || [])[0];
+    const portName = port && port.name ? String(port.name) : "";
+    const switchName = portName.includes("-eth") ? portName.split("-eth")[0] : "";
+    labels[id] = switchName || `交换机 ${id.replace(/^0+/, "") || "0"}`;
+  });
+  ids.forEach((id, i) => {
+    const span = Math.max(1, ids.length - 1);
+    pos[id] = { x: 90 + i * ((W - 180) / span), y: H / 2 };
+  });
+
+  links.forEach(link => {
+    const from = pos[String(link.src && link.src.dpid)];
+    const to = pos[String(link.dst && link.dst.dpid)];
+    if (!from || !to) return;
+    const line = document.createElementNS(ns, "line");
+    line.setAttribute("x1", from.x); line.setAttribute("y1", from.y);
+    line.setAttribute("x2", to.x); line.setAttribute("y2", to.y);
+    line.setAttribute("stroke", "#9dbfe0");
+    line.setAttribute("stroke-width", "3");
+    line.setAttribute("stroke-linecap", "round");
+    root.appendChild(line);
+  });
+
+  ids.forEach(id => {
+    const point = pos[id];
+    const circle = document.createElementNS(ns, "circle");
+    circle.setAttribute("cx", point.x); circle.setAttribute("cy", point.y);
+    circle.setAttribute("r", "24"); circle.setAttribute("fill", "#1f4e79");
+    circle.setAttribute("stroke", "#fff"); circle.setAttribute("stroke-width", "2");
+    root.appendChild(circle);
+
+    const label = document.createElementNS(ns, "text");
+    label.setAttribute("x", point.x); label.setAttribute("y", point.y - 36);
+    label.setAttribute("text-anchor", "middle");
+    label.setAttribute("font-size", "13"); label.setAttribute("font-weight", "700");
+    label.setAttribute("fill", "#172033");
+    label.textContent = labels[id] || `交换机 ${id}`;
+    root.appendChild(label);
+  });
+
+  box.appendChild(root);
+  if (!ids.length) {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.style.padding = "16px";
+    empty.textContent = "Ryu 暂未发现交换机（控制器未运行或交换机未连接）";
+    box.appendChild(empty);
+  }
+}
+
+async function afterTopologyChange() {
+  await loadTopology();
+
+  // 让主机产生一次 ARP/PacketIn，帮助 Ryu 尽快发现新节点，同时刷新连通性
+  try {
+    const ping = await api("/api/pingall",{timeoutMs:40000});
+    renderPingPairs(ping);
+  } catch (error) {
+    renderPingPairs(null);
+  }
+
+  msg("拓扑已更新。", "ok");
+}
+
+
+loadPositions();
+initCanvasPanZoom();
+health(); loadTopology(); loadPingPairs();
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".modal-mask").forEach(m => m.remove()); });
+setInterval(loadTopology, 3000);
+</script>
+<script src="/auth.js"></script>
+<div id="busy" class="busy" role="status" aria-live="polite"><span class="spinner"></span><span id="busyText">正在处理…</span></div>
+<script src="/shell.js?v=24"></script>
+</body>
+</html>
+

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 管理</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<section class="panel admin-panel">
+  <div class="panel-head admin-head">
+    <div>
+      <h2>管理</h2>
+      <p class="hint">用户账号管理，以及全站分析反馈统计。</p>
+    </div>
+    <div class="seg" role="tablist" aria-label="管理">
+      <button type="button" class="seg-btn active" data-tab="users">用户管理</button>
+      <button type="button" class="seg-btn" data-tab="feedback">全站反馈</button>
+    </div>
+  </div>
+
+  <div class="tab-pane" data-pane="users">
+    <div class="admin-toolbar">
+      <input id="search" class="search" placeholder="搜索用户名" aria-label="搜索用户名">
+      <button id="refresh" class="btn ghost sm" type="button">刷新</button>
+      <button id="btnNewUser" class="btn" type="button">+ 新增用户</button>
+    </div>
+    <div class="stat-line" id="msg" role="status" aria-live="polite"></div>
+    <div class="table-wrap">
+      <table class="users">
+        <thead><tr><th>用户</th><th>角色</th><th>注册时间</th><th>已存故障</th><th>事件数</th><th>操作</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="tab-pane hidden" data-pane="feedback">
+    <p class="hint">准确率 = 有帮助 ÷（有帮助 + 判断有误），“不够明确”单列、不计入分母。</p>
+    <div id="fbAdminBody"></div>
+  </div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+let me = null, users = [];
+
+function fmtTime(v) {
+  if (!v) return "-";
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function status(text, type) {
+  const el = $("msg");
+  el.textContent = text || "";
+  el.style.color = type === "error" ? "var(--err)" : type === "ok" ? "var(--ok)" : "var(--muted)";
+}
+async function api(path, options) {
+  const res = await fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, options || {}));
+  if (res.status === 401) { location.href = "/login"; throw new Error("未登录"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "请求失败");
+  return data;
+}
+
+document.querySelectorAll(".seg-btn").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".seg-btn").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("hidden", p.dataset.pane !== btn.dataset.tab));
+  };
+});
+
+async function loadUsers() {
+  try {
+    const data = await api("/api/admin/users");
+    users = data.users || [];
+    status(`共 ${users.length} 个用户`, "ok");
+    renderUsers();
+  } catch (error) { status(error.message, "error"); }
+}
+
+function renderUsers() {
+  const keyword = ($("search").value || "").trim().toLowerCase();
+  const body = $("rows");
+  body.innerHTML = "";
+  const adminCount = users.filter(u => u.role === "admin").length;
+  const list = users.filter(u => !keyword || String(u.username).toLowerCase().includes(keyword));
+  if (!list.length) { body.innerHTML = '<tr class="empty-row"><td colspan="6">没有匹配的用户</td></tr>'; return; }
+  list.forEach(user => {
+    const isSelf = me && user.id === me.id;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><strong>${esc(user.username)}</strong>${isSelf ? '<span class="self">（我）</span>' : ""}<span class="uid">#${user.id}</span></td>
+      <td><span class="role ${user.role === "admin" ? "role-admin" : ""}">${user.role === "admin" ? "管理员" : "普通用户"}</span></td>
+      <td class="mono">${fmtTime(user.created_at)}</td>
+      <td class="num">${user.fault_count}</td>
+      <td class="num">${user.event_count}</td>
+      <td><div class="ops"></div></td>`;
+    const ops = tr.querySelector(".ops");
+
+    const lastAdmin = user.role === "admin" && adminCount <= 1;
+    const roleBtn = document.createElement("button");
+    roleBtn.type = "button"; roleBtn.className = "btn ghost";
+    roleBtn.textContent = user.role === "admin" ? "降为普通用户" : "设为管理员";
+    roleBtn.disabled = isSelf || lastAdmin;
+    roleBtn.title = isSelf ? "不能修改自己的角色" : (lastAdmin ? "至少需要保留一个管理员" : "");
+    roleBtn.onclick = () => changeRole(user, user.role === "admin" ? "user" : "admin");
+    ops.appendChild(roleBtn);
+
+    const pwdBtn = document.createElement("button");
+    pwdBtn.type = "button"; pwdBtn.className = "btn ghost"; pwdBtn.textContent = "重置密码";
+    pwdBtn.onclick = () => resetPassword(user);
+    ops.appendChild(pwdBtn);
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button"; delBtn.className = "btn ghost danger"; delBtn.textContent = "删除";
+    delBtn.disabled = isSelf;
+    delBtn.title = isSelf ? "不能删除自己" : "";
+    delBtn.onclick = () => confirmRemove(user);
+    ops.appendChild(delBtn);
+
+    body.appendChild(tr);
+  });
+}
+
+async function changeRole(user, role) {
+  try {
+    await api(`/api/admin/users/${user.id}/role`, { method: "POST", body: JSON.stringify({ role }) });
+    status(`已将 ${user.username} 设为${role === "admin" ? "管理员" : "普通用户"}`, "ok");
+    await loadUsers();
+  } catch (error) { status(error.message, "error"); }
+}
+
+function resetPassword(user) {
+  openDialog({
+    title: `重置 ${user.username} 的密码`,
+    note: "密码将重置为 NetHelper@123，对方需要用新密码重新登录。",
+    confirmText: "重置",
+    onSubmit: () => doResetPassword(user, "NetHelper@123")
+  });
+}
+
+async function doResetPassword(user, pwd) {
+  try {
+    await api(`/api/admin/users/${user.id}/password`, { method: "POST", body: JSON.stringify({ password: pwd }) });
+    status(`已重置 ${user.username} 的密码`, "ok");
+  } catch (error) { status(error.message, "error"); }
+}
+
+function confirmRemove(user) {
+  openDialog({
+    title: `确定删除用户 ${user.username}？`,
+    note: "该用户的故障记录和事件也会一并删除。",
+    confirmText: "删除",
+    danger: true,
+    onSubmit: () => removeUser(user)
+  });
+}
+
+async function removeUser(user) {
+  try {
+    await api(`/api/admin/users/${user.id}`, { method: "DELETE" });
+    status(`已删除 ${user.username}`, "ok");
+    await loadUsers();
+  } catch (error) { status(error.message, "error"); }
+}
+
+function openCreateUser() {
+  const mask = document.createElement("div");
+  mask.className = "modal-mask";
+  const card = document.createElement("div");
+  card.className = "modal-card modal-form";
+  card.innerHTML = `
+    <p>新增用户</p>
+    <label for="nuName">用户名</label>
+    <input id="nuName" class="modal-input" placeholder="3-20 位字母、数字或下划线" autocomplete="off">
+    <label for="nuPwd">初始密码</label>
+    <input id="nuPwd" class="modal-input" value="NetHelper@123" autocomplete="new-password">
+    <small class="hint" style="margin:-6px 0 10px;display:block">密码需至少 8 位，包含大写字母、小写字母和特殊符号</small>
+    <label for="nuRole">角色</label>
+    <select id="nuRole" class="modal-input">
+      <option value="user">普通用户</option>
+      <option value="admin">管理员</option>
+    </select>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" data-cancel>取消</button>
+      <button type="button" class="btn" data-ok>创建</button>
+    </div>`;
+  mask.appendChild(card);
+  mask.onclick = event => { if (event.target === mask) mask.remove(); };
+  document.body.appendChild(mask);
+  const nameInput = card.querySelector("#nuName");
+  nameInput.focus();
+  card.querySelector("[data-cancel]").onclick = () => mask.remove();
+  card.querySelector("[data-ok]").onclick = async () => {
+    const username = nameInput.value.trim();
+    const password = card.querySelector("#nuPwd").value;
+    const role = card.querySelector("#nuRole").value;
+    if (!username) { nameInput.focus(); return; }
+    try {
+      await api("/api/admin/users", { method: "POST", body: JSON.stringify({ username, password, role }) });
+      mask.remove();
+      status(`已创建用户 ${username}`, "ok");
+      await loadUsers();
+    } catch (error) { status(error.message, "error"); }
+  };
+}
+
+function openDialog(opts) {
+  const mask = document.createElement("div");
+  mask.className = "modal-mask";
+  const card = document.createElement("div");
+  card.className = "modal-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-modal", "true");
+  const title = document.createElement("p");
+  title.textContent = opts.title;
+  card.appendChild(title);
+  if (opts.note) { const note = document.createElement("small"); note.textContent = opts.note; card.appendChild(note); }
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+  const cancel = document.createElement("button");
+  cancel.type = "button"; cancel.className = "btn ghost"; cancel.textContent = "取消";
+  cancel.onclick = () => mask.remove();
+  const ok = document.createElement("button");
+  ok.type = "button"; ok.className = "btn" + (opts.danger ? " danger" : ""); ok.textContent = opts.confirmText || "确定";
+  ok.onclick = () => { mask.remove(); if (opts.onSubmit) opts.onSubmit(); };
+  actions.append(cancel, ok);
+  card.appendChild(actions);
+  mask.appendChild(card);
+  mask.onclick = event => { if (event.target === mask) mask.remove(); };
+  document.body.appendChild(mask);
+}
+
+async function loadFeedback() {
+  try {
+    const data = await api("/api/admin/feedback/stats");
+    const g = data.groups || {};
+    const rows = [["普通用户", g.user], ["管理员", g.admin], ["总体", g.all]];
+    let html = '<div class="table-wrap"><table class="users"><thead><tr><th>范围</th><th>有帮助</th><th>判断有误</th><th>不够明确</th><th>准确率</th></tr></thead><tbody>';
+    rows.forEach(pair => {
+      const label = pair[0], c = pair[1] || { helpful: 0, incorrect: 0, unclear: 0, accuracy: null };
+      html += "<tr><td>" + label + '</td><td class="num">' + c.helpful + '</td><td class="num">' + c.incorrect +
+              '</td><td class="num">' + c.unclear + '</td><td class="num">' + (c.accuracy == null ? "—" : c.accuracy + "%") + "</td></tr>";
+    });
+    $("fbAdminBody").innerHTML = html + "</tbody></table></div>";
+  } catch (error) {
+    $("fbAdminBody").textContent = error.message;
+  }
+}
+
+$("search").oninput = renderUsers;
+$("btnNewUser").onclick = openCreateUser;
+$("refresh").onclick = loadUsers;
+
+(async () => {
+  try {
+    const data = await api("/api/auth/me");
+    me = data.user;
+    if (me.role !== "admin") { location.href = "/"; return; }
+    await loadUsers();
+    await loadFeedback();
+  } catch (error) { location.href = "/login"; }
+})();
+</script>
+<script src="/shell.js?v=24"></script>
+<script src="/auth.js?v=8"></script>
+</body>
+</html>

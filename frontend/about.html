@@ -1,0 +1,350 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 关于 NetHelper</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<div class="doc-stack">
+  <section class="doc-hero">
+    <div class="doc-hero-left">
+      <div class="doc-hero-mark"><img src="/logo.png" alt="NetHelper"></div>
+      <div>
+        <h2>NetHelper · 基于仿真环境的 SDN 故障诊断与验证系统</h2>
+        <p>面向软件定义网络（OpenFlow 1.3 / OVS / Ryu / Mininet）的可观测、可追溯、可评测智能排障实验平台。打通真实端口故障注入、并发连通性探测、控制器事件采集与大模型证据推理全链路。</p>
+        <div class="doc-tags">
+          <span class="doc-tag">OpenFlow 1.3</span>
+          <span class="doc-tag">Ryu + Mininet + OVS</span>
+          <span class="doc-tag">FastAPI + SQLite</span>
+          <span class="doc-tag">DeepSeek / 规则降级</span>
+          <span class="doc-tag">只建议 · 不自动执行</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="doc-tags" id="doc-anchors"><a class="doc-tag" href="#doc-guide">使用文档 ↓</a><a class="doc-tag" href="#doc-deploy">部署步骤 ↓</a></div><section class="panel">
+    <div class="panel-head"><h2>系统架构</h2></div>
+    <div class="doc-arch">
+      <div class="doc-arch-node">
+        <span>表现层 · :8001</span>
+        <strong>Web 控制台</strong>
+        <small>拓扑可视化编辑、故障演练、历史回看、日志检索与浅/深双主题切换。</small>
+      </div>
+      <div class="doc-arch-node">
+        <span>业务与推理层 · :8001</span>
+        <strong>FastAPI 后端</strong>
+        <small>证据快照采集、输入去标签防泄漏、LLM 校验与保守约束、多用户鉴权隔离。</small>
+      </div>
+      <div class="doc-arch-node">
+        <span>网络控制层 · :9000</span>
+        <strong>Mininet / OVS 服务</strong>
+        <small>动态无环拓扑管理、真实 OVS 端口控制与 <code>nsenter</code> 并发连通性探测。</small>
+      </div>
+      <div class="doc-arch-node">
+        <span>控制器层 · :6653 / :8090</span>
+        <strong>自定义 Ryu App</strong>
+        <small>L2 学习交换、端口变化精准清表、结构化事件日志与非法 FlowMod 注入。</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>核心设计理念</h2></div>
+    <div class="doc-grid-2">
+      <div class="doc-step">
+        <h3>观测驱动，拒绝“看标签猜答案”</h3>
+        <p>送给大模型的输入会剥离人工注入类型与内部操作元数据，强制模型依据实际端口标志、ping 结果与 OpenFlow 错误消息独立推理。</p>
+      </div>
+      <div class="doc-step">
+        <h3>证据快照与绝对行号可复核</h3>
+        <p>每次分析均绑定采集时刻的拓扑、连通性与 Ryu 日志绝对行号，可在宿主机直接用 <code>sed -n '行号p'</code> 复核原文。</p>
+      </div>
+      <div class="doc-step">
+        <h3>保守诊断约束与安全风险提级</h3>
+        <p>存在采集缺失或异常观测时禁止输出 <code>normal</code>；对高危或变更类命令自动上调风险等级，并坚持不自动执行 AI 命令。</p>
+      </div>
+      <div class="doc-step">
+        <h3>可量化评测闭环</h3>
+        <p>内置 13 场景评测脚本与人工反馈统计，可分别衡量模型覆盖率、故障类型准确率、根因设备定位准确率与平均耗时。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>当前运行环境状态</h2>
+      <button id="btnRecheck" class="btn ghost sm" type="button" style="width:auto">重新检测</button>
+    </div>
+    <div class="doc-grid-4">
+      <div class="doc-step">
+        <h3>Ryu 控制器</h3>
+        <p id="aboutRyu">检测中...</p>
+      </div>
+      <div class="doc-step">
+        <h3>Mininet 服务</h3>
+        <p id="aboutMininet">检测中...</p>
+      </div>
+      <div class="doc-step">
+        <h3>日志文件</h3>
+        <p id="aboutLogs">检测中...</p>
+      </div>
+      <div class="doc-step">
+        <h3>AI 诊断引擎</h3>
+        <p id="aboutLlm">检测中...</p>
+      </div>
+    </div>
+  </section>
+<section class="panel" id="doc-guide"><div class="panel-head"><h2>使用文档</h2></div></section><section class="panel">
+    <div class="panel-head">
+      <h2>快速上手流程</h2>
+      <a class="btn ghost sm" href="/topology" style="width:auto">前往拓扑管理 →</a>
+    </div>
+    <div class="doc-grid-4">
+      <div class="doc-step">
+        <span class="doc-step-num">1</span>
+        <h3>查看或编辑拓扑</h3>
+        <p>在「拓扑管理」查看默认 <code>s1—s2—s3</code> 与 <code>h1—h3</code> 拓扑，支持增删改交换机、主机与链路（需保持无环，最多 12 台交换机和 12 台主机）。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">2</span>
+        <h3>触发或复现故障</h3>
+        <p>进入「故障分析」，选择故障对象（链路 / 主机 / 流表），执行真实 OVS 端口操作或 OpenFlow 错误注入，系统会自动保存当时的证据快照。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">3</span>
+        <h3>AI 证据驱动诊断</h3>
+        <p>点击「分析当前故障」，模型仅基于脱敏后的真实观测（拓扑、连通性、Ryu 日志行号与结构化事件）输出根因、置信度、证据与建议命令。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">4</span>
+        <h3>恢复验证与历史复盘</h3>
+        <p>执行恢复并点击「检查当前网络」确认连通性恢复；在「历史故障」可按关键词筛选、切换多版本分析、填写人工评价或导出 JSON。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>三类故障演练说明</h2></div>
+    <div class="doc-grid-3">
+      <div class="doc-step">
+        <span class="doc-step-num">A</span>
+        <h3>链路断开 / 恢复（link_down）</h3>
+        <p>选择交换机间链路（如 <code>s1 - s2</code>）点击断开，底层通过 <code>ovs-ofctl mod-port</code> 与 <code>ip link</code> 真实修改两端端口并清理本控制器学习的流表。默认拓扑下 <code>h1</code> 被隔离，6 条通路剩 2 条可达。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">B</span>
+        <h3>主机不可达 / 恢复（host_unreachable）</h3>
+        <p>选择主机（如 <code>h1</code>）点击不可达，系统同步关闭主机网卡与对应交换机接入端口。所有涉及该主机的通路均不可达，其余主机间通信不受影响。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">C</span>
+        <h3>流表下发失败（flow_error）</h3>
+        <p>选择交换机（如 <code>s1</code>）注入流表错误，Ryu App 会下发缺少 <code>eth_type</code> 前置条件的 <code>ip_proto=6</code> FlowMod，触发 OVS 返回 <code>OFPET_BAD_MATCH / OFPBMC_BAD_PREREQ</code>。现有连通性仍保持全通。</p>
+      </div>
+    </div>
+    <div class="doc-callout" style="margin-top:14px">
+      <strong>安全边界：</strong>NetHelper 给出的建议命令仅用于人工核查与参考，<strong>系统永远不会自动执行 AI 生成的任何命令</strong>；同时系统会对高危命令自动提级风险提示。
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>证据快照、降级与多账号说明</h2></div>
+    <div class="doc-grid-2">
+      <div class="doc-step">
+        <h3>原始快照与防泄漏机制</h3>
+        <p>触发故障时系统在同一网络锁内采集拓扑、ping 与 Ryu 日志绝对行号。送给大模型的输入会剥离人工注入标签，避免“看答案答题”；历史复查默认复用原始快照，不会混入当前网络状态。</p>
+      </div>
+      <div class="doc-step">
+        <h3>大模型失败自动规则降级</h3>
+        <p>当未配置 DeepSeek Key 或调用超时/限流时，系统自动回退到基于真实观测的规则诊断，并在右上角明确标记为「规则降级（非大模型）」。证据不完整或存在矛盾时，系统不会误判为“正常”。</p>
+      </div>
+      <div class="doc-step">
+        <h3>多账号现场隔离</h3>
+        <p>首个注册账号自动成为管理员。每个账号的拓扑配置、活跃故障清单与历史事件均按账号隔离存储，重新登录后自动恢复你的实验现场。</p>
+      </div>
+      <div class="doc-step">
+        <h3>原始日志与 Ryu 视图</h3>
+        <p>「原始日志」支持切换 Ryu 原始日志与 JSONL 结构化事件，提供关键字高亮、复制、下载与自动刷新；「Ryu 拓扑」内嵌 8080 端口控制器视角视图。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel doc-faq">
+    <div class="panel-head"><h2>常见问题</h2></div>
+    <details>
+      <summary>为什么注入流表错误后，主机连通性依然是 100% 可达？</summary>
+      <p>这是预期现象。流表错误注入的是单条非法 FlowMod（被 OVS 拒绝并返回 <code>OFPErrorMsg</code>），不会破坏交换机已有的 L2 学习转发表，因此现有主机间 ping 仍然畅通，可前往「原始日志 → 结构化事件」查看对应的 <code>ofp_error</code> 记录。</p>
+    </details>
+    <details>
+      <summary>点击「分析当前故障」和「检查当前网络」有什么区别？</summary>
+      <p>「分析当前故障」默认复用当前事件发生时保存的原始证据快照，适合复核历史故障；「检查当前网络」会重新采集此刻的网络状态与连通性，创建一条新的只读观测事件并对其进行分析。</p>
+    </details>
+    <details>
+      <summary>为什么提示“另一项网络操作或检测正在进行”？</summary>
+      <p>为防止连续刷新导致 ping 探测排队积压，后端对网络操作设置了 2 秒互斥锁。请稍等数秒待当前采集完成后再刷新或重试。</p>
+    </details>
+  </section>
+<section class="panel" id="doc-deploy"><div class="panel-head"><h2>部署步骤</h2></div></section><section class="panel">
+    <div class="panel-head"><h2>环境要求</h2></div>
+    <div class="doc-grid-4">
+      <div class="doc-step">
+        <h3>操作系统</h3>
+        <p>Ubuntu 22.04 LTS（虚拟机或物理机，需支持 Open vSwitch 内核模块与 root/sudo 权限）。</p>
+      </div>
+      <div class="doc-step">
+        <h3>Python 运行时</h3>
+        <p>Python 3.10+，后端依赖 <code>fastapi</code>、<code>uvicorn</code>、<code>requests</code>。</p>
+      </div>
+      <div class="doc-step">
+        <h3>SDN 实验栈</h3>
+        <p>已安装 <code>ryu-manager</code>、<code>Mininet</code>、<code>Open vSwitch</code>，且 <code>openvswitch-switch</code> 服务处于运行状态。</p>
+      </div>
+      <div class="doc-step">
+        <h3>大模型配置（可选）</h3>
+        <p>DeepSeek API Key（或任意 OpenAI 兼容接口）。未配置 Key 也可正常启动，分析将走规则降级。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>服务与端口规划</h2></div>
+    <div class="doc-table-wrap">
+      <table class="doc-table">
+        <thead>
+          <tr><th>组件</th><th>端口</th><th>作用说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Ryu OpenFlow</strong></td><td class="mono">6653</td><td>OpenFlow 1.3 南向控制器，接管 OVS 交换机连接</td></tr>
+          <tr><td><strong>Ryu GUI</strong></td><td class="mono">8080</td><td>控制器自带拓扑视图，供「Ryu 拓扑」页面内嵌展示</td></tr>
+          <tr><td><strong>自定义 Ryu App API</strong></td><td class="mono">8090</td><td>提供健康检查与 <code>/flow/error</code> 非法流表注入接口</td></tr>
+          <tr><td><strong>Mininet 控制服务</strong></td><td class="mono">9000</td><td>管理动态拓扑、OVS 端口故障注入与并发 <code>nsenter</code> 连通性探测</td></tr>
+          <tr><td><strong>FastAPI 后端 &amp; Web</strong></td><td class="mono">8001</td><td>业务 API、大模型调用、SQLite 持久化与前端页面托管</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>分步部署命令</h2></div>
+    <div class="doc-stack">
+      <div class="doc-code-block">
+        <div class="doc-code-head">
+          <span>1. 安装依赖并配置 .env</span>
+          <button type="button" class="btn ghost sm" data-copy-block>复制</button>
+        </div>
+        <pre>cd ~/nethelper
+python3 -m pip install --user -r requirements.txt
+cp .env.example .env
+# 编辑 .env，填入 LLM_API_KEY（修改后需重启后端）
+nano .env</pre>
+      </div>
+
+      <div class="doc-code-block">
+        <div class="doc-code-head">
+          <span>2. 一键启动与停止（推荐）</span>
+          <button type="button" class="btn ghost sm" data-copy-block>复制</button>
+        </div>
+        <pre>cd ~/nethelper
+chmod +x start.sh stop.sh
+./start.sh      # 按顺序拉起 Ryu → Mininet 控制服务 → FastAPI 后端
+./stop.sh       # 停止全部服务并执行 sudo mn -c 清理虚拟网卡</pre>
+      </div>
+
+      <div class="doc-code-block">
+        <div class="doc-code-head">
+          <span>3. 手动分终端启动（便于实时观察日志）</span>
+          <button type="button" class="btn ghost sm" data-copy-block>复制</button>
+        </div>
+        <pre># 终端 1：启动 Ryu（输出同时写入 logs/ryu_smoke.log）
+cd ~/nethelper &amp;&amp; sudo mn -c &amp;&amp; mkdir -p logs
+PYTHONPATH=. ryu-manager --verbose --observe-links \
+  controller.nethelper_app ryu.app.gui_topology.gui_topology 2&gt;&amp;1 | tee logs/ryu_smoke.log
+
+# 终端 2：启动 Mininet 控制服务
+cd ~/nethelper &amp;&amp; sudo python3 mininet/control_service.py
+
+# 终端 3：启动 FastAPI 后端
+cd ~/nethelper &amp;&amp; python3 backend/main.py</pre>
+      </div>
+
+      <div class="doc-code-block">
+        <div class="doc-code-head">
+          <span>4. 环境预检与 13 场景自动评测</span>
+          <button type="button" class="btn ghost sm" data-copy-block>复制</button>
+        </div>
+        <pre># 只读检查 Mininet / Ryu / 日志 / 模型配置
+python3 tools/check_environment.py
+
+# 运行 13 个固定故障场景评测（报告输出至 logs/eval_report.json）
+python3 tools/eval_scenarios.py
+
+# 自定义拓扑下使用自动适配模式
+python3 tools/eval_scenarios.py --auto</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel doc-faq">
+    <div class="panel-head"><h2>部署排错提示</h2></div>
+    <details>
+      <summary>启动时报 Address already in use</summary>
+      <p>说明旧进程占用了 6653 / 8001 / 8080 / 8090 / 9000 端口。执行 <code>./stop.sh</code> 或通过 <code>sudo ss -lntp | grep -E '6653|8001|8080|8090|9000'</code> 查出 PID 后清理即可。</p>
+    </details>
+    <details>
+      <summary>Mininet 报 Error creating interface pair ... File exists</summary>
+      <p>上一次虚拟网络未完全清理，先执行 <code>sudo mn -c</code> 再重新启动控制服务。</p>
+    </details>
+    <details>
+      <summary>修改 .env 中的 API Key 后仍显示规则降级</summary>
+      <p>后端仅在启动时读取 <code>.env</code>，修改密钥、模型名或超时时间后必须重启 <code>backend/main.py</code>。</p>
+    </details>
+  </section>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+async function loadRuntime() {
+  try {
+    const res = await fetch("/api/health/details", { credentials: "same-origin" });
+    const data = await res.json();
+    const s = data.services || {};
+    const ryu = s.ryu || {};
+    const mn = s.mininet || {};
+    const logs = s.logs || {};
+    const llm = s.llm || {};
+    const dps = Array.isArray(ryu.datapaths) ? ryu.datapaths.length : 0;
+    $("aboutRyu").textContent = ryu.ok ? `运行正常（已连接 ${dps} 台交换机）` : `未就绪：${ryu.error || "连接失败"}`;
+    $("aboutMininet").textContent = mn.ok ? "运行正常（端口 9000）" : `离线：${mn.error || "连接失败"}`;
+    $("aboutLogs").textContent = logs.ok ? "Ryu 原始日志与结构化事件均可用" : `原始日志：${logs.ryu ? "正常" : "缺失"} · 事件日志：${logs.events ? "正常" : "缺失"}`;
+    $("aboutLlm").textContent = llm.configured ? `已配置（${llm.model || "deepseek-chat"}）` : "未配置 Key（当前使用规则降级）";
+  } catch (e) {
+    $("aboutRyu").textContent = "检测失败";
+    $("aboutMininet").textContent = "检测失败";
+    $("aboutLogs").textContent = "检测失败";
+    $("aboutLlm").textContent = "检测失败";
+  }
+}
+$("btnRecheck").onclick = loadRuntime;
+loadRuntime();
+</script>
+<script src="/shell.js?v=24"></script>
+<script src="/auth.js?v=12"></script>
+</body>
+</html>

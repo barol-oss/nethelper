@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · Ryu 拓扑</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b56c6'/%3E%3Ctext x='16' y='22.5' text-anchor='middle' font-family='system-ui,sans-serif' font-size='19' font-weight='700' fill='%23fff'%3EN%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/app-v2.css?v=23">
+<style>
+  .ryu-frame {
+    width: 100%;
+    height: calc(100vh - 210px);
+    min-height: 560px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+  }
+  .ryu-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>NetHelper</h1>
+    <p>Ryu 控制器实时拓扑</p>
+  </div>
+  <nav class="nav">
+    <a href="/topology">拓扑管理</a>
+    <a href="/">故障分析</a>
+    <a class="active" href="/ryu">Ryu 拓扑</a>
+  </nav>
+  <div class="badges">
+    <span class="badge badge-muted">Ryu GUI · 8080</span>
+  </div>
+</header>
+
+<section class="panel topology">
+  <div class="panel-head">
+    <h2>Ryu 实时拓扑</h2>
+    <div class="ryu-actions">
+      <button id="btnReload" class="btn ghost">刷新</button>
+      <a id="ryuLink" class="btn ghost" href="#" target="_blank" rel="noopener">新窗口打开</a>
+    </div>
+  </div>
+  <p class="hint">
+    此页面嵌入 Ryu GUI，展示控制器视角的拓扑。Ryu GUI 运行在 8080 端口；
+    当前 NetHelper 页面运行在 8001 端口。若下方空白，请点“新窗口打开”。
+  </p>
+  <iframe id="ryuFrame" class="ryu-frame" title="Ryu GUI"></iframe>
+</section>
+<footer>NetHelper · Ryu GUI 与自定义拓扑页同时使用同一个 Ryu 控制器。</footer>
+
+<script>
+  const RYU_PORT = 8080;
+  const ryuUrl = `${location.protocol}//${location.hostname}:${RYU_PORT}/`;
+  const frame = document.getElementById("ryuFrame");
+  const link = document.getElementById("ryuLink");
+
+  link.href = ryuUrl;
+  frame.src = ryuUrl;
+
+  document.getElementById("btnReload").addEventListener("click", () => {
+    frame.src = ryuUrl;
+  });
+</script>
+<script src="/shell.js?v=24"></script>
+<script src="/auth.js?v=11"></script>
+</body>
+</html>

@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 历史故障</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<header class="topbar">
+  <div class="badges">
+    <span id="backendStatus" class="badge badge-muted">后端检查中</span>
+  </div>
+</header>
+
+<div class="hist-page">
+  <section class="panel hist-summary-bar" aria-label="历史故障概览">
+    <div class="hist-metric">
+      <span>历史事件总数</span>
+      <strong id="kpiTotal">0</strong>
+      <small id="kpiRange">暂无记录</small>
+    </div>
+    <div class="hist-metric">
+      <span>待排查 / 异常</span>
+      <strong id="kpiActive" class="tone-warn">0</strong>
+      <small>当前页活跃或待确认</small>
+    </div>
+    <div class="hist-metric">
+      <span>已恢复</span>
+      <strong id="kpiResolved" class="tone-ok">0</strong>
+      <small>已确认恢复或关闭</small>
+    </div>
+    <div class="hist-metric">
+      <span>已完成分析</span>
+      <strong id="kpiAnalyzed" class="tone-brand">0</strong>
+      <small id="kpiLlmNote">含大模型与规则降级</small>
+    </div>
+  </section>
+
+  <div id="msg" class="toast" role="status" aria-live="polite"></div>
+
+  <div class="hist-workspace">
+    <section class="panel hist-feed-panel" aria-label="故障事件列表">
+      <div class="hist-feed-head">
+        <h2>事件列表</h2>
+        <button id="btnRefresh" class="btn ghost sm" type="button">刷新</button>
+      </div>
+
+      <div class="hist-filters">
+        <input id="filterKeyword" class="hist-search" placeholder="搜索 ID / 设备 / 根因..." aria-label="搜索历史故障">
+        <div class="hist-filter-row">
+          <select id="filterType" aria-label="按类型筛选">
+            <option value="">全部类型</option>
+            <option value="link_down">链路断开</option>
+            <option value="link_up">链路恢复</option>
+            <option value="host_down">主机不可达</option>
+            <option value="host_up">主机恢复</option>
+            <option value="flow_error">流表错误</option>
+            <option value="observe">网络检查</option>
+          </select>
+          <select id="filterStatus" aria-label="按状态筛选">
+            <option value="">全部状态</option>
+            <option value="active">待排查 / 异常</option>
+            <option value="resolved">已恢复</option>
+            <option value="other">检查 / 其他</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="historyList" class="hist-feed-list" role="listbox" aria-label="历史故障事件">
+        <div class="hist-feed-empty">加载中...</div>
+      </div>
+
+      <div class="hist-pager">
+        <button id="btnPrev" class="btn ghost sm" type="button">上一页</button>
+        <span id="historyPage" class="hist-page-info">0 / 0 条</span>
+        <button id="btnNext" class="btn ghost sm" type="button">下一页</button>
+      </div>
+    </section>
+
+    <section class="panel hist-detail-panel" aria-label="事件详情">
+      <div id="detailEmpty" class="hist-detail-empty">
+        <p>选择左侧任意一条历史故障</p>
+        <small>查看完整的 AI 诊断结论、多版本历史、建议命令与证据快照。</small>
+      </div>
+
+      <div id="detailBox" class="hidden">
+        <div class="hist-detail-top">
+          <div class="hist-detail-title-wrap">
+            <div class="hist-detail-title">
+              <strong id="detailTitle">#-</strong>
+              <span id="detailStatusPill" class="hist-pill">-</span>
+              <span id="sourceBadge" class="badge badge-muted">待分析</span>
+            </div>
+            <p id="detailSub" class="hist-detail-sub">-</p>
+          </div>
+          <div class="hist-detail-actions">
+            <button id="btnReanalyze" class="btn blue sm" type="button">重新分析</button>
+            <button id="btnExport" class="btn ghost sm" type="button">导出 JSON</button>
+            <a id="btnOpenMain" class="btn ghost sm" href="/">在分析页打开</a>
+          </div>
+        </div>
+
+        <div id="analysisEmpty" class="empty hidden">该事件尚未进行分析，可点击右上角“重新分析”基于原始快照生成结论。</div>
+
+        <div id="analysisBox" class="hidden">
+          <div class="hist-subbar">
+            <div class="seg" role="tablist" aria-label="详情视图">
+              <button type="button" class="seg-btn active" data-dtab="conclusion">诊断结论</button>
+              <button type="button" class="seg-btn" data-dtab="snapshot">证据快照</button>
+              <button type="button" class="seg-btn" data-dtab="raw">原始 JSON</button>
+            </div>
+            <div class="hist-version-wrap hidden" id="versionField">
+              <label for="analysisVersion">版本</label>
+              <select id="analysisVersion"></select>
+            </div>
+          </div>
+
+          <div class="hist-dt-pane" data-dpane="conclusion">
+            <p id="analysisMeta" class="hint" style="margin:0 0 12px"></p>
+
+            <div class="hist-metrics-row">
+              <div class="hist-mini-card">
+                <span>故障类型</span>
+                <strong id="faultType">-</strong>
+              </div>
+              <div class="hist-mini-card">
+                <span>置信度</span>
+                <strong id="confidence">-</strong>
+                <div class="conf-bar"><span id="confFill" class="conf-fill"></span></div>
+              </div>
+              <div class="hist-mini-card">
+                <span>定位设备</span>
+                <strong id="affectedDevices">-</strong>
+              </div>
+            </div>
+
+            <div class="hist-section">
+              <h3>根因分析</h3>
+              <p id="rootCause" class="root">-</p>
+            </div>
+
+            <div class="hist-section">
+              <h3>关键证据</h3>
+              <ul id="evidence" class="evidence"></ul>
+            </div>
+
+            <div class="hist-section">
+              <h3>建议操作（仅人工复核）</h3>
+              <div id="commands" class="commands"></div>
+            </div>
+
+            <div class="hist-two-col">
+              <div class="hist-section">
+                <h3>验证方式</h3>
+                <ul id="verification" class="evidence"></ul>
+              </div>
+              <div class="hist-section">
+                <h3>待补充信息</h3>
+                <ul id="needMoreInfo" class="evidence"></ul>
+              </div>
+            </div>
+
+            <div class="hist-feedback-box">
+              <div class="rate-row">
+                <span>这条结论准确吗？</span>
+                <button class="btn ghost sm" type="button" data-rating="helpful">有帮助</button>
+                <button class="btn ghost sm" type="button" data-rating="incorrect">判断有误</button>
+                <button class="btn ghost sm" type="button" data-rating="unclear">不够明确</button>
+                <span id="feedbackStatus" class="hint" style="margin:0" role="status" aria-live="polite"></span>
+              </div>
+              <input id="feedbackComment" class="hist-comment-input" maxlength="2000" placeholder="补充实际原因或备注（可选，点击上方评价按钮一并保存）" aria-label="补充实际原因或备注">
+            </div>
+          </div>
+
+          <div class="hist-dt-pane hidden" data-dpane="snapshot">
+            <div id="snapshotMissing" class="empty hidden">该分析版本没有保存证据快照。</div>
+            <div id="snapshotContent">
+              <div id="snapshotMeta" class="snapshot-meta" style="margin-bottom:12px">-</div>
+              <div class="hist-section">
+                <h3>拓扑与连通性</h3>
+                <pre id="snapshotState" class="hist-pre"></pre>
+              </div>
+              <div class="hist-section">
+                <h3>Ryu 日志（行号 | 内容）</h3>
+                <pre id="snapshotLog" class="hist-pre"></pre>
+              </div>
+              <div class="hist-section">
+                <h3>结构化事件（行号 | JSON）</h3>
+                <pre id="snapshotEvents" class="hist-pre"></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="hist-dt-pane hidden" data-dpane="raw">
+            <pre id="rawJson" class="hist-pre hist-pre-dark">{}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PAGE_SIZE = 20;
+const state = { items: [], offset: 0, total: 0, eventId: null, analysisId: null, busy: false };
+
+const TYPE_LABELS = {
+  link_down: "链路断开",
+  link_up: "链路恢复",
+  host_down: "主机不可达",
+  host_up: "主机恢复",
+  flow_error: "流表错误",
+  observe: "网络检查",
+};
+const STATUS_META = {
+  active: ["待排查", "err"],
+  triggered: ["已触发", "warn"],
+  unconfirmed: ["待确认", "warn"],
+  uncertain: ["待核查", "warn"],
+  resolved: ["已恢复", "ok"],
+  restored: ["恢复已记录", "ok"],
+  observed: ["检查记录", "muted"],
+  superseded: ["重建前记录", "muted"],
+};
+
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function fmtTime(v) {
+  if (!v) return "-";
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function fmtShort(v) {
+  if (!v) return "-";
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  const p = n => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function badge(el, text, type) {
+  el.textContent = text;
+  el.className = `badge badge-${type}`;
+}
+let msgTimer = null;
+function msg(text, type = "info") {
+  const el = $("msg");
+  el.textContent = text;
+  el.className = `toast show toast-${type}`;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => el.classList.remove("show"), 3600);
+}
+function setBusy(busy, text) {
+  state.busy = busy;
+  const el = $("busy");
+  if (el) {
+    if (text) $("busyText").textContent = text;
+    el.classList.toggle("show", busy);
+  }
+  $("btnReanalyze").disabled = busy || !state.eventId;
+  $("btnExport").disabled = busy || !state.eventId;
+}
+
+async function api(path, options = {}) {
+  const opts = { ...options, headers: { ...(options.headers || {}) } };
+  if (opts.body) opts.headers["Content-Type"] = "application/json";
+  const res = await fetch(path, opts);
+  if (res.status === 401) { location.href = "/login"; throw new Error("请先登录"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function health() {
+  try {
+    const data = await api("/api/health/details");
+    badge($("backendStatus"), data.ok ? "采集服务正常" : "部分采集服务不可用", data.ok ? "ok" : "warn");
+  } catch (e) {
+    badge($("backendStatus"), "后端异常", "error");
+  }
+}
+
+document.querySelectorAll("[data-dtab]").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll("[data-dtab]").forEach(b => b.classList.toggle("active", b === btn));
+    document.querySelectorAll("[data-dpane]").forEach(p => p.classList.toggle("hidden", p.dataset.dpane !== btn.dataset.dtab));
+  };
+});
+
+function targetText(item) {
+  if (item.type === "observe") return "全网观测";
+  if (item.src && item.dst) return `${item.src} ↔ ${item.dst}`;
+  return item.src || "-";
+}
+
+function updateKpis(items) {
+  const activeStatuses = new Set(["active", "triggered", "unconfirmed", "uncertain"]);
+  const resolvedStatuses = new Set(["resolved", "restored"]);
+  const activeCount = items.filter(i => activeStatuses.has(i.status)).length;
+  const resolvedCount = items.filter(i => resolvedStatuses.has(i.status)).length;
+  const analyzed = items.filter(i => !!i.analysis_type || !!i.root_cause);
+  const llmCount = analyzed.filter(i => i.source === "llm").length;
+
+  $("kpiTotal").textContent = state.total;
+  $("kpiRange").textContent = state.total
+    ? `当前第 ${state.offset + 1}–${Math.min(state.offset + PAGE_SIZE, state.total)} 条`
+    : "暂无历史记录";
+  $("kpiActive").textContent = activeCount;
+  $("kpiResolved").textContent = resolvedCount;
+  $("kpiAnalyzed").textContent = analyzed.length;
+  $("kpiLlmNote").textContent = analyzed.length
+    ? `大模型 ${llmCount} 条 · 规则降级 ${analyzed.length - llmCount} 条`
+    : "当前页暂无分析结果";
+}
+
+function renderList() {
+  const kw = ($("filterKeyword").value || "").trim().toLowerCase();
+  const typeFilter = $("filterType").value;
+  const statusFilter = $("filterStatus").value;
+  const activeStatuses = new Set(["active", "triggered", "unconfirmed", "uncertain"]);
+  const resolvedStatuses = new Set(["resolved", "restored"]);
+
+  const filtered = state.items.filter(item => {
+    if (typeFilter && item.type !== typeFilter) return false;
+    if (statusFilter === "active" && !activeStatuses.has(item.status)) return false;
+    if (statusFilter === "resolved" && !resolvedStatuses.has(item.status)) return false;
+    if (statusFilter === "other" && (activeStatuses.has(item.status) || resolvedStatuses.has(item.status))) return false;
+    if (kw) {
+      const hay = `${item.id} ${item.type || ""} ${item.src || ""} ${item.dst || ""} ${item.root_cause || ""}`.toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+
+  const container = $("historyList");
+  container.innerHTML = "";
+  if (!filtered.length) {
+    container.innerHTML = '<div class="hist-feed-empty">没有符合条件的历史故障记录</div>';
+    return;
+  }
+
+  filtered.forEach(item => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "hist-feed-item" + (String(item.id) === String(state.eventId) ? " active" : "");
+    row.dataset.eventId = String(item.id);
+    row.setAttribute("role", "option");
+    const typeLabel = TYPE_LABELS[item.type] || item.type || "-";
+    const [stLabel, stTone] = STATUS_META[item.status] || [item.status || "历史", "muted"];
+    const sourceTag = item.source === "llm"
+      ? '<span class="hist-src hist-src-llm">大模型</span>'
+      : item.source === "mock"
+      ? '<span class="hist-src hist-src-mock">规则降级</span>'
+      : '<span class="hist-src">未分析</span>';
+    const confText = item.confidence != null ? ` · ${Math.round(Number(item.confidence) * 100)}%` : "";
+    row.innerHTML = `
+      <div class="hist-feed-top">
+        <span class="hist-feed-title"><strong>#${esc(item.id)}</strong> ${esc(typeLabel)} <em>${esc(targetText(item))}</em></span>
+        <span class="hist-pill hist-pill-${stTone}">${esc(stLabel)}</span>
+      </div>
+      <div class="hist-feed-cause">${esc(item.root_cause || "尚未生成分析结论")}</div>
+      <div class="hist-feed-meta">
+        <span>${sourceTag}${confText}</span>
+        <span class="mono">${esc(fmtShort(item.created_at))}</span>
+      </div>`;
+    row.onclick = () => selectEvent(item.id);
+    container.appendChild(row);
+  });
+}
+
+async function loadHistory(autoSelectFirst = false) {
+  try {
+    const data = await api(`/api/history?limit=${PAGE_SIZE}&offset=${state.offset}`);
+    state.items = data.items || [];
+    state.total = data.total || 0;
+    $("historyPage").textContent = `${state.total ? state.offset + 1 : 0}–${Math.min(state.offset + PAGE_SIZE, state.total)} / ${state.total} 条`;
+    $("btnPrev").disabled = state.offset === 0;
+    $("btnNext").disabled = state.offset + PAGE_SIZE >= state.total;
+    updateKpis(state.items);
+    renderList();
+    if (autoSelectFirst && !state.eventId && state.items.length) {
+      await selectEvent(state.items[0].id);
+    }
+  } catch (e) {
+    msg(e.message, "error");
+  }
+}
+
+function list(id, items) {
+  const ul = $(id);
+  ul.innerHTML = "";
+  const arr = (items || []).filter(Boolean);
+  if (!arr.length) {
+    const li = document.createElement("li");
+    li.textContent = "无";
+    ul.appendChild(li);
+    return;
+  }
+  arr.forEach(text => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    ul.appendChild(li);
+  });
+}
+
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand("copy");
+  ta.remove();
+}
+
+function renderCommands(commands) {
+  const box = $("commands");
+  box.innerHTML = "";
+  const arr = commands || [];
+  if (!arr.length) { box.innerHTML = '<p class="hint" style="margin:0">暂无建议命令</p>'; return; }
+  arr.forEach(item => {
+    const card = document.createElement("div");
+    card.className = "cmd";
+    const risk = item.risk || "medium";
+    const riskLabel = risk === "low" ? "低风险" : risk === "high" ? "高风险" : "中风险";
+    card.innerHTML = `
+      <div class="cmd-head">
+        <span class="cmd-purpose">${esc(item.purpose || "建议操作")}</span>
+        <div class="cmd-head-right">
+          <span class="risk risk-${esc(risk)}">${riskLabel}</span>
+          <button type="button" class="btn ghost sm" data-copy>复制</button>
+        </div>
+      </div>
+      <code>${esc(item.command || "")}</code>`;
+    const btn = card.querySelector("[data-copy]");
+    btn.onclick = async () => {
+      try {
+        await copyText(item.command || "");
+        btn.textContent = "已复制";
+        setTimeout(() => { btn.textContent = "复制"; }, 1200);
+      } catch (e) {}
+    };
+    box.appendChild(card);
+  });
+}
+
+function renderSnapshot(snapshot) {
+  $("snapshotMissing").classList.toggle("hidden", !!snapshot);
+  $("snapshotContent").classList.toggle("hidden", !snapshot);
+  if (!snapshot) return;
+  const meta = [`采集时间 ${fmtTime(snapshot.captured_at)}`];
+  if (snapshot.warnings && snapshot.warnings.length) meta.push(`告警 ${snapshot.warnings.length} 条`);
+  $("snapshotMeta").textContent = meta.join(" · ");
+  const lines = (snapshot.ryu_log && snapshot.ryu_log.lines) || [];
+  $("snapshotLog").textContent = lines.length
+    ? lines.map(i => `${String(i.line_no).padStart(6, " ")} | ${i.text}`).join("\n")
+    : "(没有可用的 Ryu 日志行)";
+  const events = (snapshot.structured_events && snapshot.structured_events.items) || [];
+  $("snapshotEvents").textContent = events.length
+    ? events.map(i => `${String(i.line_no).padStart(6, " ")} | ${JSON.stringify(i.event)}`).join("\n")
+    : "(没有结构化事件)";
+  const topo = snapshot.topology || {}, ping = snapshot.ping || {};
+  const hostText = (topo.hosts || []).map(h => `${h.name}:${h.status || "unknown"}`).join(", ") || "-";
+  const downLinks = (topo.links || []).filter(l => l.status === "down").map(l => `${l.src}-${l.dst}`).join(", ") || "无";
+  const pingText = ping.available === false ? "控制服务不可用" : `${ping.received ?? 0}/${ping.total ?? 0} 可达`;
+  $("snapshotState").textContent = [
+    `主机状态：${hostText}`,
+    `故障链路：${downLinks}`,
+    `连通性：${pingText}`,
+    `采集告警：${(snapshot.warnings || []).join("；") || "无"}`
+  ].join("\n");
+}
+
+function renderAnalysis(analysis, sourceOverride) {
+  if (!analysis) {
+    state.analysisId = null;
+    $("analysisBox").classList.add("hidden");
+    $("analysisEmpty").classList.remove("hidden");
+    badge($("sourceBadge"), "待分析", "muted");
+    return;
+  }
+  state.analysisId = analysis.analysis_id;
+  $("analysisEmpty").classList.add("hidden");
+  $("analysisBox").classList.remove("hidden");
+  $("faultType").textContent = window.nhFaultLabel ? window.nhFaultLabel(analysis.fault_type) : (analysis.fault_type || "-");
+  const pct = Math.max(0, Math.min(100, Math.round(Number(analysis.confidence ?? 0) * 100)));
+  $("confidence").textContent = `${pct}%`;
+  $("confFill").style.width = `${pct}%`;
+  $("rootCause").textContent = analysis.root_cause || "-";
+  $("affectedDevices").textContent = (analysis.affected_devices || []).join("、") || "暂无明确定位";
+  list("evidence", analysis.evidence);
+  renderCommands(analysis.suggested_commands);
+  list("verification", analysis.verification);
+  list("needMoreInfo", analysis.need_more_info);
+  renderSnapshot(analysis.snapshot || null);
+
+  const src = sourceOverride || analysis.source || "unknown";
+  const srcText = src === "llm" ? (analysis.model || "大模型") : src === "mock" ? "规则降级（非大模型）" : "历史分析";
+  badge($("sourceBadge"), srcText, src === "llm" ? "ok" : src === "mock" ? "warn" : "muted");
+  $("analysisMeta").textContent = [
+    analysis.analyzed_at ? `分析时间：${fmtTime(analysis.analyzed_at)}` : "",
+    analysis.model || "",
+    analysis.duration_ms != null ? `${analysis.duration_ms} ms` : "",
+    analysis.llm_error ? `模型未完成：${analysis.llm_error}` : ""
+  ].filter(Boolean).join(" · ");
+
+  $("feedbackStatus").textContent = analysis.feedback && analysis.feedback.rating
+    ? `已评价：${({ helpful: "有帮助", incorrect: "判断有误", unclear: "不够明确" })[analysis.feedback.rating] || analysis.feedback.rating}`
+    : "";
+  $("feedbackComment").value = (analysis.feedback && analysis.feedback.comment) || "";
+
+  const clean = { ...analysis };
+  delete clean.snapshot;
+  $("rawJson").textContent = JSON.stringify(clean, null, 2);
+}
+
+function fillVersions(versions) {
+  const sel = $("analysisVersion");
+  sel.innerHTML = "";
+  const list = versions || [];
+  $("versionField").classList.toggle("hidden", list.length <= 1);
+  list.forEach(v => {
+    const o = document.createElement("option");
+    o.value = v.id;
+    o.textContent = `#${v.id} · ${fmtShort(v.created_at)} · ${v.source === "llm" ? (v.model || "大模型") : "规则降级"}`;
+    sel.appendChild(o);
+  });
+  if (state.analysisId) sel.value = String(state.analysisId);
+}
+
+async function selectEvent(eventId) {
+  state.eventId = eventId;
+  document.querySelectorAll("#historyList .hist-feed-item").forEach(el => {
+    el.classList.toggle("active", el.dataset.eventId === String(eventId));
+  });
+  setBusy(true, "正在加载事件详情…");
+  try {
+    const data = await api(`/api/history/${eventId}`);
+    const ev = data.event || {};
+    const [stLabel, stTone] = STATUS_META[ev.status] || [ev.status || "历史", "muted"];
+    $("detailEmpty").classList.add("hidden");
+    $("detailBox").classList.remove("hidden");
+    $("detailTitle").textContent = `#${ev.id} · ${TYPE_LABELS[ev.type] || ev.type || "-"}（${targetText(ev)}）`;
+    const pill = $("detailStatusPill");
+    pill.textContent = stLabel;
+    pill.className = `hist-pill hist-pill-${stTone}`;
+    $("detailSub").textContent = `触发：${fmtTime(ev.created_at)}` + (ev.resolved_at ? ` · 恢复：${fmtTime(ev.resolved_at)}` : "");
+    $("btnOpenMain").href = `/?event_id=${ev.id}`;
+    renderAnalysis(data.analysis, data.analysis ? data.analysis.source : null);
+    fillVersions(data.versions);
+  } catch (e) {
+    msg(e.message, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+$("analysisVersion").onchange = async () => {
+  if (!state.eventId || state.busy) return;
+  setBusy(true, "正在切换分析版本…");
+  try {
+    const data = await api(`/api/analyses/${$("analysisVersion").value}`);
+    renderAnalysis(data.analysis, data.analysis.source);
+  } catch (e) { msg(e.message, "error"); }
+  finally { setBusy(false); }
+};
+
+$("btnReanalyze").onclick = async () => {
+  if (!state.eventId || state.busy) return;
+  setBusy(true, "正在基于原始快照重新分析…");
+  try {
+    const data = await api("/api/analyze", {
+      method: "POST",
+      body: JSON.stringify({ event_id: state.eventId, mode: "original" }),
+    });
+    const combined = { ...(data.analysis || {}), analysis_id: data.analysis_id, source: data.source, model: data.model, duration_ms: data.duration_ms, llm_error: data.llm_error, snapshot: data.snapshot };
+    renderAnalysis(combined, data.source);
+    await loadHistory(false);
+    const detail = await api(`/api/history/${state.eventId}`);
+    fillVersions(detail.versions);
+    msg(data.source === "llm" ? "重新分析完成（大模型）" : "重新分析完成（规则降级）", data.source === "llm" ? "ok" : "warn");
+  } catch (e) { msg(e.message, "error"); }
+  finally { setBusy(false); }
+};
+
+$("btnExport").onclick = async () => {
+  if (!state.eventId || state.busy) return;
+  setBusy(true, "正在导出事件记录…");
+  try {
+    const data = await api(`/api/history/${state.eventId}/export`);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `nethelper-event-${state.eventId}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    msg(`已导出事件 #${state.eventId}`, "ok");
+  } catch (e) { msg(e.message, "error"); }
+  finally { setBusy(false); }
+};
+
+document.querySelectorAll("[data-rating]").forEach(btn => {
+  btn.onclick = async () => {
+    if (!state.analysisId || state.busy) return;
+    setBusy(true, "正在保存评价…");
+    try {
+      await api(`/api/analyses/${state.analysisId}/feedback`, {
+        method: "POST",
+        body: JSON.stringify({ rating: btn.dataset.rating, comment: ($("feedbackComment").value || "").trim() }),
+      });
+      $("feedbackStatus").textContent = `已评价：${btn.textContent}`;
+      msg("反馈已保存", "ok");
+    } catch (e) { msg(e.message, "error"); }
+    finally { setBusy(false); }
+  };
+});
+
+$("btnRefresh").onclick = () => loadHistory(false);
+$("btnPrev").onclick = () => { if (state.offset > 0) { state.offset = Math.max(0, state.offset - PAGE_SIZE); loadHistory(false); } };
+$("btnNext").onclick = () => { if (state.offset + PAGE_SIZE < state.total) { state.offset += PAGE_SIZE; loadHistory(false); } };
+$("filterKeyword").oninput = renderList;
+$("filterType").onchange = renderList;
+$("filterStatus").onchange = renderList;
+$("msg").onclick = () => $("msg").classList.remove("show");
+
+health();
+loadHistory(true);
+</script>
+<div id="busy" class="busy busy-inline" role="status" aria-live="polite"><span class="spinner"></span><span id="busyText">正在处理…</span></div>
+<script src="/shell.js?v=24"></script>
+<script src="/auth.js?v=15"></script>
+</body>
+</html>

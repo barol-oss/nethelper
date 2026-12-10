@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 部署步骤</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<div class="doc-stack">
+  <section class="panel">
+    <div class="panel-head"><h2>环境要求</h2></div>
+    <div class="doc-grid-4">
+      <div class="doc-step">
+        <h3>操作系统</h3>
+        <p>Ubuntu 22.04 LTS（虚拟机或物理机，需支持 Open vSwitch 内核模块与 root/sudo 权限）。</p>
+      </div>
+      <div class="doc-step">
+        <h3>Python 运行时</h3>
+        <p>Python 3.10+，后端依赖 <code>fastapi</code>、<code>uvicorn</code>、<code>requests</code>。</p>
+      </div>
+      <div class="doc-step">
+        <h3>SDN 实验栈</h3>
+        <p>已安装 <code>ryu-manager</code>、<code>Mininet</code>、<code>Open vSwitch</code>，且 <code>openvswitch-switch</code> 服务处于运行状态。</p>
+      </div>
+      <div class="doc-step">
+        <h3>大模型配置（可选）</h3>
+        <p>DeepSeek API Key（或任意 OpenAI 兼容接口）。未配置 Key 也可正常启动，分析将走规则降级。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>服务与端口规划</h2></div>
+    <div class="doc-table-wrap">
+      <table class="doc-table">
+        <thead>
+          <tr><th>组件</th><th>端口</th><th>作用说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>Ryu OpenFlow</strong></td><td class="mono">6653</td><td>OpenFlow 1.3 南向控制器，接管 OVS 交换机连接</td></tr>
+          <tr><td><strong>Ryu GUI</strong></td><td class="mono">8080</td><td>控制器自带拓扑视图，供「Ryu 拓扑」页面内嵌展示</td></tr>
+          <tr><td><strong>自定义 Ryu App API</strong></td><td class="mono">8090</td><td>提供健康检查与 <code>/flow/error</code> 非法流表注入接口</td></tr>
+          <tr><td><strong>Mininet 控制服务</strong></td><td class="mono">9000</td><td>管理动态拓扑、OVS 端口故障注入与并发 <code>nsenter</code> 连通性探测</td></tr>
+          <tr><td><strong>FastAPI 后端 &amp; Web</strong></td><td class="mono">8001</td><td>业务 API、大模型调用、SQLite 持久化与前端页面托管</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>分步部署命令</h2></div>
+    <div class="doc-stack">
+      <div class="doc-code-block">
+        <div class="doc-code-head">
+          <span>1. 安装依赖并配置 .env</span>
+          <button type="button" class="btn ghost sm" data-copy-block>复制</button>
+        </div>
+        <pre>cd ~/nethelper
+python3 -m pip install --user -r requirements.txt
+cp .env.example .env
+# 编辑 .env，填入 LLM_API_KEY（修改后需重启后端）
+nano .env</pre>
+      </div>
+
+      <div class="doc-code-block">
+        <div class="doc-code-head">
+          <span>2. 一键启动与停止（推荐）</span>
+          <button type="button" class="btn ghost sm" data-copy-block>复制</button>
+        </div>
+        <pre>cd ~/nethelper
+chmod +x start.sh stop.sh
+./start.sh      # 按顺序拉起 Ryu → Mininet 控制服务 → FastAPI 后端
+./stop.sh       # 停止全部服务并执行 sudo mn -c 清理虚拟网卡</pre>
+      </div>
+
+      <div class="doc-code-block">
+        <div class="doc-code-head">
+          <span>3. 手动分终端启动（便于实时观察日志）</span>
+          <button type="button" class="btn ghost sm" data-copy-block>复制</button>
+        </div>
+        <pre># 终端 1：启动 Ryu（输出同时写入 logs/ryu_smoke.log）
+cd ~/nethelper &amp;&amp; sudo mn -c &amp;&amp; mkdir -p logs
+PYTHONPATH=. ryu-manager --verbose --observe-links \
+  controller.nethelper_app ryu.app.gui_topology.gui_topology 2&gt;&amp;1 | tee logs/ryu_smoke.log
+
+# 终端 2：启动 Mininet 控制服务
+cd ~/nethelper &amp;&amp; sudo python3 mininet/control_service.py
+
+# 终端 3：启动 FastAPI 后端
+cd ~/nethelper &amp;&amp; python3 backend/main.py</pre>
+      </div>
+
+      <div class="doc-code-block">
+        <div class="doc-code-head">
+          <span>4. 环境预检与 13 场景自动评测</span>
+          <button type="button" class="btn ghost sm" data-copy-block>复制</button>
+        </div>
+        <pre># 只读检查 Mininet / Ryu / 日志 / 模型配置
+python3 tools/check_environment.py
+
+# 运行 13 个固定故障场景评测（报告输出至 logs/eval_report.json）
+python3 tools/eval_scenarios.py
+
+# 自定义拓扑下使用自动适配模式
+python3 tools/eval_scenarios.py --auto</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel doc-faq">
+    <div class="panel-head"><h2>部署排错提示</h2></div>
+    <details>
+      <summary>启动时报 Address already in use</summary>
+      <p>说明旧进程占用了 6653 / 8001 / 8080 / 8090 / 9000 端口。执行 <code>./stop.sh</code> 或通过 <code>sudo ss -lntp | grep -E '6653|8001|8080|8090|9000'</code> 查出 PID 后清理即可。</p>
+    </details>
+    <details>
+      <summary>Mininet 报 Error creating interface pair ... File exists</summary>
+      <p>上一次虚拟网络未完全清理，先执行 <code>sudo mn -c</code> 再重新启动控制服务。</p>
+    </details>
+    <details>
+      <summary>修改 .env 中的 API Key 后仍显示规则降级</summary>
+      <p>后端仅在启动时读取 <code>.env</code>，修改密钥、模型名或超时时间后必须重启 <code>backend/main.py</code>。</p>
+    </details>
+  </section>
+</div>
+
+<script>
+document.querySelectorAll("[data-copy-block]").forEach(btn => {
+  btn.onclick = async () => {
+    const pre = btn.closest(".doc-code-block")?.querySelector("pre");
+    if (!pre) return;
+    const text = pre.textContent || "";
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      btn.textContent = "已复制";
+      setTimeout(() => { btn.textContent = "复制"; }, 1200);
+    } catch (e) {}
+  };
+});
+</script>
+<script src="/shell.js?v=24"></script>
+<script src="/auth.js?v=12"></script>
+</body>
+</html>

@@ -1,0 +1,216 @@
+[
+  {
+    "name": "正常网络基线",
+    "trigger": {
+      "type": "observe",
+      "src": "",
+      "dst": ""
+    },
+    "expected": "normal"
+  },
+  {
+    "name": "链路断开 s1-s2",
+    "trigger": {
+      "type": "link_down",
+      "src": "s1",
+      "dst": "s2"
+    },
+    "expected": "link_down",
+    "cleanup": [
+      {
+        "endpoint": "/link/up",
+        "payload": {
+          "src": "s1",
+          "dst": "s2"
+        }
+      }
+    ]
+  },
+  {
+    "name": "链路断开 s2-s3",
+    "trigger": {
+      "type": "link_down",
+      "src": "s2",
+      "dst": "s3"
+    },
+    "expected": "link_down",
+    "cleanup": [
+      {
+        "endpoint": "/link/up",
+        "payload": {
+          "src": "s2",
+          "dst": "s3"
+        }
+      }
+    ]
+  },
+  {
+    "name": "链路恢复 s1-s2",
+    "setup": [
+      {
+        "endpoint": "/link/down",
+        "payload": {
+          "src": "s1",
+          "dst": "s2"
+        }
+      }
+    ],
+    "trigger": {
+      "type": "link_up",
+      "src": "s1",
+      "dst": "s2"
+    },
+    "expected": "normal",
+    "cleanup": [
+      {
+        "endpoint": "/link/up",
+        "payload": {
+          "src": "s1",
+          "dst": "s2"
+        }
+      }
+    ]
+  },
+  {
+    "name": "主机不可达 h1",
+    "trigger": {
+      "type": "host_down",
+      "src": "h1"
+    },
+    "expected": "host_unreachable",
+    "cleanup": [
+      {
+        "endpoint": "/host/up",
+        "payload": {
+          "host": "h1"
+        }
+      }
+    ]
+  },
+  {
+    "name": "主机不可达 h2",
+    "trigger": {
+      "type": "host_down",
+      "src": "h2"
+    },
+    "expected": "host_unreachable",
+    "cleanup": [
+      {
+        "endpoint": "/host/up",
+        "payload": {
+          "host": "h2"
+        }
+      }
+    ]
+  },
+  {
+    "name": "主机不可达 h3",
+    "trigger": {
+      "type": "host_down",
+      "src": "h3"
+    },
+    "expected": "host_unreachable",
+    "cleanup": [
+      {
+        "endpoint": "/host/up",
+        "payload": {
+          "host": "h3"
+        }
+      }
+    ]
+  },
+  {
+    "name": "主机恢复 h1",
+    "setup": [
+      {
+        "endpoint": "/host/down",
+        "payload": {
+          "host": "h1"
+        }
+      }
+    ],
+    "trigger": {
+      "type": "host_up",
+      "src": "h1"
+    },
+    "expected": "normal",
+    "cleanup": [
+      {
+        "endpoint": "/host/up",
+        "payload": {
+          "host": "h1"
+        }
+      }
+    ]
+  },
+  {
+    "name": "流表错误 s1",
+    "trigger": {
+      "type": "flow_error",
+      "src": "s1"
+    },
+    "expected": "flow_error"
+  },
+  {
+    "name": "流表错误 s2",
+    "trigger": {
+      "type": "flow_error",
+      "src": "s2"
+    },
+    "expected": "flow_error"
+  },
+  {
+    "name": "流表错误 s3",
+    "trigger": {
+      "type": "flow_error",
+      "src": "s3"
+    },
+    "expected": "flow_error"
+  },
+  {
+    "name": "旧流表错误不应干扰当前检查",
+    "trigger": {
+      "type": "observe",
+      "src": "",
+      "dst": ""
+    },
+    "expected": "normal"
+  },
+  {
+    "name": "主机与链路复合故障",
+    "setup": [
+      {
+        "endpoint": "/host/down",
+        "payload": {
+          "host": "h3"
+        }
+      }
+    ],
+    "trigger": {
+      "type": "link_down",
+      "src": "s1",
+      "dst": "s2"
+    },
+    "expected": "unknown",
+    "expected_devices": [
+      "h3",
+      "s1",
+      "s2"
+    ],
+    "cleanup": [
+      {
+        "endpoint": "/host/up",
+        "payload": {
+          "host": "h3"
+        }
+      },
+      {
+        "endpoint": "/link/up",
+        "payload": {
+          "src": "s1",
+          "dst": "s2"
+        }
+      }
+    ]
+  }
+]

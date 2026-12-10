@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 使用文档</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<div class="doc-stack">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>快速上手流程</h2>
+      <a class="btn ghost sm" href="/topology" style="width:auto">前往拓扑管理 →</a>
+    </div>
+    <div class="doc-grid-4">
+      <div class="doc-step">
+        <span class="doc-step-num">1</span>
+        <h3>查看或编辑拓扑</h3>
+        <p>在「拓扑管理」查看默认 <code>s1—s2—s3</code> 与 <code>h1—h3</code> 拓扑，支持增删改交换机、主机与链路（需保持无环，最多 12 台交换机和 12 台主机）。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">2</span>
+        <h3>触发或复现故障</h3>
+        <p>进入「故障分析」，选择故障对象（链路 / 主机 / 流表），执行真实 OVS 端口操作或 OpenFlow 错误注入，系统会自动保存当时的证据快照。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">3</span>
+        <h3>AI 证据驱动诊断</h3>
+        <p>点击「分析当前故障」，模型仅基于脱敏后的真实观测（拓扑、连通性、Ryu 日志行号与结构化事件）输出根因、置信度、证据与建议命令。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">4</span>
+        <h3>恢复验证与历史复盘</h3>
+        <p>执行恢复并点击「检查当前网络」确认连通性恢复；在「历史故障」可按关键词筛选、切换多版本分析、填写人工评价或导出 JSON。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>三类故障演练说明</h2></div>
+    <div class="doc-grid-3">
+      <div class="doc-step">
+        <span class="doc-step-num">A</span>
+        <h3>链路断开 / 恢复（link_down）</h3>
+        <p>选择交换机间链路（如 <code>s1 - s2</code>）点击断开，底层通过 <code>ovs-ofctl mod-port</code> 与 <code>ip link</code> 真实修改两端端口并清理本控制器学习的流表。默认拓扑下 <code>h1</code> 被隔离，6 条通路剩 2 条可达。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">B</span>
+        <h3>主机不可达 / 恢复（host_unreachable）</h3>
+        <p>选择主机（如 <code>h1</code>）点击不可达，系统同步关闭主机网卡与对应交换机接入端口。所有涉及该主机的通路均不可达，其余主机间通信不受影响。</p>
+      </div>
+      <div class="doc-step">
+        <span class="doc-step-num">C</span>
+        <h3>流表下发失败（flow_error）</h3>
+        <p>选择交换机（如 <code>s1</code>）注入流表错误，Ryu App 会下发缺少 <code>eth_type</code> 前置条件的 <code>ip_proto=6</code> FlowMod，触发 OVS 返回 <code>OFPET_BAD_MATCH / OFPBMC_BAD_PREREQ</code>。现有连通性仍保持全通。</p>
+      </div>
+    </div>
+    <div class="doc-callout" style="margin-top:14px">
+      <strong>安全边界：</strong>NetHelper 给出的建议命令仅用于人工核查与参考，<strong>系统永远不会自动执行 AI 生成的任何命令</strong>；同时系统会对高危命令自动提级风险提示。
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>证据快照、降级与多账号说明</h2></div>
+    <div class="doc-grid-2">
+      <div class="doc-step">
+        <h3>原始快照与防泄漏机制</h3>
+        <p>触发故障时系统在同一网络锁内采集拓扑、ping 与 Ryu 日志绝对行号。送给大模型的输入会剥离人工注入标签，避免“看答案答题”；历史复查默认复用原始快照，不会混入当前网络状态。</p>
+      </div>
+      <div class="doc-step">
+        <h3>大模型失败自动规则降级</h3>
+        <p>当未配置 DeepSeek Key 或调用超时/限流时，系统自动回退到基于真实观测的规则诊断，并在右上角明确标记为「规则降级（非大模型）」。证据不完整或存在矛盾时，系统不会误判为“正常”。</p>
+      </div>
+      <div class="doc-step">
+        <h3>多账号现场隔离</h3>
+        <p>首个注册账号自动成为管理员。每个账号的拓扑配置、活跃故障清单与历史事件均按账号隔离存储，重新登录后自动恢复你的实验现场。</p>
+      </div>
+      <div class="doc-step">
+        <h3>原始日志与 Ryu 视图</h3>
+        <p>「原始日志」支持切换 Ryu 原始日志与 JSONL 结构化事件，提供关键字高亮、复制、下载与自动刷新；「Ryu 拓扑」内嵌 8080 端口控制器视角视图。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel doc-faq">
+    <div class="panel-head"><h2>常见问题</h2></div>
+    <details>
+      <summary>为什么注入流表错误后，主机连通性依然是 100% 可达？</summary>
+      <p>这是预期现象。流表错误注入的是单条非法 FlowMod（被 OVS 拒绝并返回 <code>OFPErrorMsg</code>），不会破坏交换机已有的 L2 学习转发表，因此现有主机间 ping 仍然畅通，可前往「原始日志 → 结构化事件」查看对应的 <code>ofp_error</code> 记录。</p>
+    </details>
+    <details>
+      <summary>点击「分析当前故障」和「检查当前网络」有什么区别？</summary>
+      <p>「分析当前故障」默认复用当前事件发生时保存的原始证据快照，适合复核历史故障；「检查当前网络」会重新采集此刻的网络状态与连通性，创建一条新的只读观测事件并对其进行分析。</p>
+    </details>
+    <details>
+      <summary>为什么提示“另一项网络操作或检测正在进行”？</summary>
+      <p>为防止连续刷新导致 ping 探测排队积压，后端对网络操作设置了 2 秒互斥锁。请稍等数秒待当前采集完成后再刷新或重试。</p>
+    </details>
+  </section>
+</div>
+<script src="/shell.js?v=24"></script>
+<script src="/auth.js?v=12"></script>
+</body>
+</html>

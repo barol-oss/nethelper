@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<script>
+(function () {
+  try {
+    if (localStorage.getItem("nh_theme") === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+    document.documentElement.classList.add("nh-boot");
+    setTimeout(function () {
+      document.documentElement.classList.remove("nh-boot");
+    }, 2500);
+  } catch (e) {}
+})();
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NetHelper · 原始日志</title>
+<link rel="stylesheet" href="/app-v2.css?v=23">
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>NetHelper</h1>
+    <p>基于仿真环境的 SDN 故障诊断与验证系统</p>
+  </div>
+  <nav class="nav">
+    <a href="/topology">拓扑管理</a>
+    <a href="/">故障分析</a>
+    <a class="active" href="/logs">原始日志</a>
+  </nav>
+  <div class="badges">
+    <span id="backendStatus" class="badge badge-muted">后端检查中</span>
+    <span id="logStatus" class="badge badge-muted">未加载</span>
+  </div>
+</header>
+
+<main class="logs">
+  <section class="panel">
+    <div class="panel-head">
+      <h2>控制器日志</h2>
+      <div class="log-actions">
+        <select id="logSource">
+          <option value="ryu">Ryu 原始日志</option>
+          <option value="events">结构化事件</option>
+        </select>
+        <select id="logLines">
+          <option value="100">100 行</option>
+          <option value="200" selected>200 行</option>
+          <option value="500">500 行</option>
+          <option value="1000">1000 行</option>
+        </select>
+        <span class="log-search-wrap">
+          <input id="logKeyword" maxlength="120" placeholder="关键字过滤，例如 port / ERROR / s1">
+          <button type="button" id="btnClearKeyword" class="log-clear hidden" aria-label="清空关键字" title="清空">×</button>
+        </span>
+        <button id="btnRefreshLog" class="btn ghost">刷新</button>
+        <button id="btnCopyLog" class="btn ghost" type="button">复制</button>
+        <button id="btnDownloadLog" class="btn ghost" type="button">下载</button>
+        <label class="log-auto"><input type="checkbox" id="autoRefresh"> 自动刷新</label>
+      </div>
+    </div>
+    <p id="logHint" class="hint">只读展示 <code>logs/ryu_smoke.log</code> 的尾部内容。若日志为空，请确认 Ryu 是通过 <code>tee</code> 启动的。</p>
+    <pre id="logOutput" class="log-output">加载中...</pre>
+    <div id="logMeta" class="log-meta">-</div>
+  </section>
+</main>
+
+<footer>NetHelper · 原始日志只读展示，不会自动执行任何命令。</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let timer = null;
+let loading = false;
+let lastRawText = "";
+
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function escapeRegex(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function renderLogText(text, keyword) {
+  const out = $("logOutput");
+  if (!keyword) {
+    out.textContent = text;
+    return;
+  }
+  const re = new RegExp(`(${escapeRegex(keyword)})`, "gi");
+  out.innerHTML = text.split(re).map((part, idx) =>
+    idx % 2 === 1 ? `<mark>${esc(part)}</mark>` : esc(part)
+  ).join("");
+}
+
+const SOURCE_INFO = {
+  ryu: {
+    label: "Ryu 原始日志",
+    hint: '只读展示 <code>logs/ryu_smoke.log</code> 的尾部内容。若日志为空，请确认 Ryu 是通过 <code>tee</code> 启动的。',
+    missing: "(日志文件不存在，请确认 Ryu 是否使用 tee 启动)",
+    empty: "(日志文件为空)"
+  },
+  events: {
+    label: "结构化事件",
+    hint: '只读展示 <code>logs/ryu_events.jsonl</code>。事件由自定义 Ryu App 写入，包含 switch_connect、port_status、ofp_error 等。',
+    missing: "(事件文件不存在，请确认 Ryu 使用 controller.nethelper_app 启动)",
+    empty: "(暂无结构化事件，可先注入一次流表错误)"
+  }
+};
+
+async function api(path) {
+  const res = await fetch(path);
+  if (res.status === 401) { location.href = "/login"; throw new Error("请先登录"); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+  return data;
+}
+function badge(el, text, type) { el.textContent = text; el.className = `badge badge-${type}`; }
+
+async function health() {
+  try { await api("/api/health"); badge($("backendStatus"), "后端正常", "ok"); }
+  catch (e) { badge($("backendStatus"), "后端异常", "error"); }
+}
+
+async function loadLogs() {
+  if (loading || document.hidden) return;
+  loading = true;
+
+  const source = $("logSource").value;
+  const info = SOURCE_INFO[source] || SOURCE_INFO.ryu;
+  $("logHint").innerHTML = info.hint;
+
+  const lines = $("logLines").value;
+  const keyword = $("logKeyword").value.trim();
+  let url = `/api/logs?source=${encodeURIComponent(source)}&lines=${encodeURIComponent(lines)}`;
+  if (keyword) url += `&keyword=${encodeURIComponent(keyword)}`;
+
+  try {
+    const out = $("logOutput");
+    const wasNearBottom = out.scrollHeight - out.scrollTop - out.clientHeight < 60;
+    const data = await api(url);
+    const text = data.text || "";
+    lastRawText = text;
+    if (text) {
+      renderLogText(text, keyword);
+      if ($("autoRefresh").checked || wasNearBottom) {
+        out.scrollTop = out.scrollHeight;
+      }
+    } else if (keyword) {
+      out.textContent = "(没有匹配关键字的记录)";
+    } else if (!data.exists) {
+      out.textContent = info.missing;
+    } else {
+      out.textContent = info.empty;
+    }
+
+    const meta = [];
+    meta.push(`${info.label} · 显示 ${data.count} 行`);
+    if (data.truncated) meta.push("已截断到文件尾部");
+    if (keyword) meta.push(`过滤：${keyword}`);
+    $("logMeta").textContent = meta.join(" · ");
+    badge($("logStatus"), data.count ? `${data.count} 行` : "暂无记录", data.count ? "ok" : "warn");
+  } catch (e) {
+    $("logOutput").textContent = `加载失败：${e.message}`;
+    $("logMeta").textContent = "-";
+    badge($("logStatus"), "加载失败", "error");
+  } finally {
+    loading = false;
+  }
+}
+
+function syncAutoRefresh() {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+  if ($("autoRefresh").checked) {
+    timer = setInterval(loadLogs, 3000);
+  }
+}
+
+$("btnRefreshLog").onclick = loadLogs;
+$("logLines").onchange = loadLogs;
+$("logSource").onchange = loadLogs;
+$("autoRefresh").onchange = syncAutoRefresh;
+$("logKeyword").oninput = () => {
+  $("btnClearKeyword").classList.toggle("hidden", !$("logKeyword").value);
+};
+$("btnClearKeyword").onclick = () => {
+  $("logKeyword").value = "";
+  $("btnClearKeyword").classList.add("hidden");
+  loadLogs();
+};
+$("logKeyword").onkeydown = event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    loadLogs();
+  }
+};
+$("btnCopyLog").onclick = async () => {
+  if (!lastRawText) return;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(lastRawText);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = lastRawText;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    const btn = $("btnCopyLog");
+    btn.textContent = "已复制";
+    setTimeout(() => { btn.textContent = "复制"; }, 1200);
+  } catch (e) {}
+};
+$("btnDownloadLog").onclick = () => {
+  if (!lastRawText) return;
+  const source = $("logSource").value === "events" ? "ryu_events.jsonl" : "ryu_smoke.log";
+  const url = URL.createObjectURL(new Blob([lastRawText], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = source;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+health();
+loadLogs();
+</script>
+<script src="/auth.js?v=6"></script>
+<script src="/shell.js?v=24"></script>
+</body>
+</html>
